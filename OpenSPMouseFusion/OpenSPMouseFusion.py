@@ -30,9 +30,16 @@ _CONTEXT_HZ = 4.0
 _DESIGN_WORKSPACE_ID = "FusionSolidEnvironment"
 _FORM_WORKSPACE_ID = "TSplineEnvironment"
 _FORM_TAB_ID = "FormTab"
+_DIRECT_MESH_WORKSPACE_ID = "ParaMeshEnvironment"
+_DIRECT_MESH_TAB_ID = "ParaMeshBaseFeatureTab"
 _FORM_TOOL_SLUGS = frozenset({
     "form-box", "form-plane", "form-cylinder", "edit-form", "form-insert-edge",
     "form-sphere", "form-torus", "form-quadball", "form-pipe", "form-face",
+})
+_DIRECT_MESH_TOOL_SLUGS = frozenset({
+    "insert-mesh", "mesh-repair", "mesh-remesh", "mesh-reduce",
+    "mesh-plane-cut", "measure", "mesh-face-groups", "mesh-direct-edit",
+    "mesh-smooth", "mesh-combine",
 })
 # IDs observed through Fusion's public toolbar API. Keep these as IDs rather
 # than displayed tab names, which are localized and can change with layout.
@@ -41,7 +48,6 @@ _DESIGN_TAB_IDS = frozenset({
     "SheetMetalTab", "PlasticTab", "AssemblyTab", "ManageTab",
     "ToolsTab", "PCBTab", "Package3DTab", "BasefeatureSolidTab",
     "BasefeatureSurfaceTab", "SketchTab", "EditSnapshotTab",
-    "ParaMeshBaseFeatureTab",
 })
 _CONTEXT_PROBE_MARKER = "enable-fusion-context-probe"
 _CONTEXT_PROBE_OUTPUT = "fusion-context-probe.json"
@@ -181,6 +187,9 @@ def _current_context():
         tab_id = tab.id if tab is not None else None
         if workspace.id == _FORM_WORKSPACE_ID:
             return "fusion.tab.formtab" if tab_id == _FORM_TAB_ID else "fusion.design"
+        if workspace.id == _DIRECT_MESH_WORKSPACE_ID:
+            return ("fusion.tab.parameshbasefeaturetab"
+                    if tab_id == _DIRECT_MESH_TAB_ID else "fusion.design")
         if workspace.id != _DESIGN_WORKSPACE_ID:
             return "fusion.design"
     except (AttributeError, RuntimeError):
@@ -433,6 +442,11 @@ def _apply_tool(slug):
         if workspace.id == _FORM_WORKSPACE_ID:
             tab = ui.activeToolbarTab
             if tab is None or tab.id != _FORM_TAB_ID or slug not in _FORM_TOOL_SLUGS:
+                return False
+        elif workspace.id == _DIRECT_MESH_WORKSPACE_ID:
+            tab = ui.activeToolbarTab
+            if (tab is None or tab.id != _DIRECT_MESH_TAB_ID
+                    or slug not in _DIRECT_MESH_TOOL_SLUGS):
                 return False
         elif workspace.id != _DESIGN_WORKSPACE_ID:
             return False
