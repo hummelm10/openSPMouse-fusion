@@ -4,8 +4,8 @@ The Windows app, its .NET runtime, and the private Fusion add-in are installed.
 No legacy 3DxWare software is required.
 
 To use Fusion navigation, open Fusion, choose Utilities > Scripts and Add-Ins,
-select OpenSPMouseFusion under My Add-Ins, and run it. The add-in does not run
-at startup while stability testing is underway. If you changed Fusion's
+select OpenSPMouseFusion under My Add-Ins, and run it once. The add-in requests
+startup with Fusion on later launches. If you changed Fusion's
 preferred API add-in folder, use the + button in that dialog to select the
 installed OpenSPMouseFusion folder.
 
