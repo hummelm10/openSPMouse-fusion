@@ -1,0 +1,19 @@
+OpenSPMouse Personal setup
+
+The Windows app, its .NET runtime, and the private Fusion add-in are installed.
+No legacy 3DxWare software is required.
+
+To use Fusion navigation, open Fusion, choose Utilities > Scripts and Add-Ins,
+select OpenSPMouseFusion under My Add-Ins, and run it. The add-in does not run
+at startup while stability testing is underway. If you changed Fusion's
+preferred API add-in folder, use the + button in that dialog to select the
+installed OpenSPMouseFusion folder.
+
+The SpacePilot Pro LCD and bezel keys need WinUSB on the separate MI_00 USB
+interface. This personal installer does not yet contain a Microsoft-signed
+driver package. Read LCD-setup.txt beside OpenSPMouse.App.exe for the guided
+Zadig step and rollback instructions. MI_01 remains on Windows HID.
+
+The installed build-manifest.json records the exact core and private Fusion
+commits in this personal build. Do not upload this installer to a public
+repository or release; it contains the private Fusion add-in source.

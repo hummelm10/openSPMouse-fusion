@@ -72,6 +72,7 @@ foreach ($sourceFile in $trackedAddinFiles) {
 }
 Copy-Item -LiteralPath (Join-Path $coreRoot 'docs/setup.md') -Destination (Join-Path $stage 'SETUP.md')
 Copy-Item -LiteralPath (Join-Path $coreRoot 'docs/winusb-setup.md') -Destination (Join-Path $stage 'WINUSB-SETUP.md')
+Copy-Item -LiteralPath (Join-Path $coreRoot 'packaging/LCD-setup.txt') -Destination (Join-Path $stage 'LCD-setup.txt')
 Copy-Item -LiteralPath (Join-Path $coreRoot 'README.md') -Destination (Join-Path $stage 'README.md')
 $docsOutput = Join-Path $stage 'docs'
 New-Item -ItemType Directory -Path $docsOutput -Force | Out-Null
