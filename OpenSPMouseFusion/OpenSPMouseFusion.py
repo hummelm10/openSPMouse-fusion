@@ -32,6 +32,10 @@ _FORM_WORKSPACE_ID = "TSplineEnvironment"
 _FORM_TAB_ID = "FormTab"
 _DIRECT_MESH_WORKSPACE_ID = "ParaMeshEnvironment"
 _DIRECT_MESH_TAB_ID = "ParaMeshBaseFeatureTab"
+_PCB3D_WORKSPACE_ID = "PCB3DEnvironment"
+_PCB3D_TAB_ID = "PCB3DTab"
+_PACKAGE3D_WORKSPACE_ID = "Package3DEnvironment"
+_PACKAGE3D_TAB_ID = "Package3DTab"
 _FORM_TOOL_SLUGS = frozenset({
     "form-box", "form-plane", "form-cylinder", "edit-form", "form-insert-edge",
     "form-sphere", "form-torus", "form-quadball", "form-pipe", "form-face",
@@ -41,12 +45,21 @@ _DIRECT_MESH_TOOL_SLUGS = frozenset({
     "mesh-plane-cut", "measure", "mesh-face-groups", "mesh-direct-edit",
     "mesh-smooth", "mesh-combine",
 })
+_PCB3D_TOOL_SLUGS = frozenset({
+    "pcb3d-edit-outline", "pcb3d-define-board", "pcb3d-create-sketch",
+    "pcb3d-hole", "pcb3d-move-component", "pcb3d-flip-component",
+    "pcb3d-link-2d", "pcb3d-settings", "measure", "interference",
+})
+_PACKAGE3D_TOOL_SLUGS = frozenset({
+    "move", "measure", "package-generator", "package-axial",
+    "package-bga", "package-chip", "package-soic", "package-qfn",
+})
 # IDs observed through Fusion's public toolbar API. Keep these as IDs rather
 # than displayed tab names, which are localized and can change with layout.
 _DESIGN_TAB_IDS = frozenset({
     "SolidTab", "SurfaceTab", "ParaMeshOuterTab",
     "SheetMetalTab", "PlasticTab", "AssemblyTab", "ManageTab",
-    "ToolsTab", "PCBTab", "Package3DTab", "BasefeatureSolidTab",
+    "ToolsTab", "PCBTab", "BasefeatureSolidTab",
     "BasefeatureSurfaceTab", "SketchTab", "EditSnapshotTab",
 })
 _CONTEXT_PROBE_MARKER = "enable-fusion-context-probe"
@@ -121,6 +134,14 @@ _TOOL_COMMAND_IDS = {
     "manage-materials": "MaterialCommand",
     "compute-all": "FusionComputeAllCommand",
     "interference": "InterferenceCheckCommand",
+    "pcb3d-edit-outline": "PCB3DBoardOutlineEditCommand",
+    "pcb3d-define-board": "PCBEditBoardCmd",
+    "pcb3d-create-sketch": "PCBSketchCreationCmd",
+    "pcb3d-hole": "PCBHoleCmd",
+    "pcb3d-move-component": "PCB3DMoveComponentsCmd",
+    "pcb3d-flip-component": "PCB3DFlipComponentCmd",
+    "pcb3d-link-2d": "PCBLinkToBrdCmd",
+    "pcb3d-settings": "PCB3DConfigCmd",
     "create-pcb": "PCBCreateCmd",
     "pcb-profile": "PCBDefineBoardCmd",
     "edit-eagle-profile": "PCBBoardSketchEditCmd",
@@ -190,6 +211,12 @@ def _current_context():
         if workspace.id == _DIRECT_MESH_WORKSPACE_ID:
             return ("fusion.tab.parameshbasefeaturetab"
                     if tab_id == _DIRECT_MESH_TAB_ID else "fusion.design")
+        if workspace.id == _PCB3D_WORKSPACE_ID:
+            return ("fusion.tab.pcb3dtab"
+                    if tab_id == _PCB3D_TAB_ID else "fusion.design")
+        if workspace.id == _PACKAGE3D_WORKSPACE_ID:
+            return ("fusion.tab.package3dtab"
+                    if tab_id == _PACKAGE3D_TAB_ID else "fusion.design")
         if workspace.id != _DESIGN_WORKSPACE_ID:
             return "fusion.design"
     except (AttributeError, RuntimeError):
@@ -447,6 +474,16 @@ def _apply_tool(slug):
             tab = ui.activeToolbarTab
             if (tab is None or tab.id != _DIRECT_MESH_TAB_ID
                     or slug not in _DIRECT_MESH_TOOL_SLUGS):
+                return False
+        elif workspace.id == _PCB3D_WORKSPACE_ID:
+            tab = ui.activeToolbarTab
+            if (tab is None or tab.id != _PCB3D_TAB_ID
+                    or slug not in _PCB3D_TOOL_SLUGS):
+                return False
+        elif workspace.id == _PACKAGE3D_WORKSPACE_ID:
+            tab = ui.activeToolbarTab
+            if (tab is None or tab.id != _PACKAGE3D_TAB_ID
+                    or slug not in _PACKAGE3D_TOOL_SLUGS):
                 return False
         elif workspace.id != _DESIGN_WORKSPACE_ID:
             return False

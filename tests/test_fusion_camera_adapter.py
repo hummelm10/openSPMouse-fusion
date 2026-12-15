@@ -325,6 +325,52 @@ class CameraAdapterTests(unittest.TestCase):
             objectType="adsk::fusion::Sketch")
         self.assertEqual(adapter._current_context(), "fusion.sketch")
 
+    def test_pcb3d_context_requires_observed_workspace_and_tab(self):
+        adapter = load_adapter()
+        ui = types.SimpleNamespace(
+            activeWorkspace=types.SimpleNamespace(id="FusionSolidEnvironment"),
+            activeToolbarTab=types.SimpleNamespace(id="PCB3DTab"))
+        adapter._app = types.SimpleNamespace(activeEditObject=None, userInterface=ui)
+
+        self.assertNotIn("PCB3DTab", adapter._DESIGN_TAB_IDS)
+        self.assertEqual(adapter._current_context(), "fusion.design")
+        ui.activeWorkspace.id = "PCB3DEnvironment"
+        self.assertEqual(adapter._current_context(), "fusion.tab.pcb3dtab")
+        ui.activeToolbarTab = None
+        self.assertEqual(adapter._current_context(), "fusion.design")
+        ui.activeToolbarTab = types.SimpleNamespace(id="PCBSketchTab")
+        self.assertEqual(adapter._current_context(), "fusion.design")
+        ui.activeToolbarTab.id = "PCB3DTab"
+        ui.activeWorkspace.id = "FusionRenderEnvironment"
+        self.assertEqual(adapter._current_context(), "fusion.design")
+        ui.activeWorkspace.id = "PCB3DEnvironment"
+        adapter._app.activeEditObject = types.SimpleNamespace(
+            objectType="adsk::fusion::Sketch")
+        self.assertEqual(adapter._current_context(), "fusion.sketch")
+
+    def test_package3d_context_requires_package_workspace_and_tab(self):
+        adapter = load_adapter()
+        ui = types.SimpleNamespace(
+            activeWorkspace=types.SimpleNamespace(id="FusionSolidEnvironment"),
+            activeToolbarTab=types.SimpleNamespace(id="Package3DTab"))
+        adapter._app = types.SimpleNamespace(activeEditObject=None, userInterface=ui)
+
+        self.assertNotIn("Package3DTab", adapter._DESIGN_TAB_IDS)
+        self.assertEqual(adapter._current_context(), "fusion.design")
+        ui.activeWorkspace.id = "Package3DEnvironment"
+        self.assertEqual(adapter._current_context(), "fusion.tab.package3dtab")
+        ui.activeToolbarTab = None
+        self.assertEqual(adapter._current_context(), "fusion.design")
+        ui.activeToolbarTab = types.SimpleNamespace(id="SolidTab")
+        self.assertEqual(adapter._current_context(), "fusion.design")
+        ui.activeToolbarTab.id = "Package3DTab"
+        ui.activeWorkspace.id = "FusionRenderEnvironment"
+        self.assertEqual(adapter._current_context(), "fusion.design")
+        ui.activeWorkspace.id = "Package3DEnvironment"
+        adapter._app.activeEditObject = types.SimpleNamespace(
+            objectType="adsk::fusion::Sketch")
+        self.assertEqual(adapter._current_context(), "fusion.sketch")
+
     def test_editing_sketch_overrides_toolbar_tab(self):
         adapter = load_adapter()
         adapter._app = types.SimpleNamespace(
@@ -456,6 +502,79 @@ class CameraAdapterTests(unittest.TestCase):
         ui.activeToolbarTab = types.SimpleNamespace(id="ParaMeshBaseFeatureTab")
         ui.activeWorkspace.id = "FusionRenderEnvironment"
         self.assertFalse(adapter._apply_tool("mesh-repair"))
+        self.assertEqual(len(requested), before)
+
+    def test_pcb3d_tool_dispatch_allows_only_stock_pcb3d_slugs(self):
+        adapter = load_adapter()
+        requested = []
+
+        def definition_for(command_id):
+            requested.append(command_id)
+            return types.SimpleNamespace(execute=lambda: True)
+
+        ui = types.SimpleNamespace(
+            activeWorkspace=types.SimpleNamespace(id="PCB3DEnvironment"),
+            activeToolbarTab=types.SimpleNamespace(id="PCB3DTab"),
+            commandDefinitions=types.SimpleNamespace(itemById=definition_for))
+        adapter._app = types.SimpleNamespace(userInterface=ui)
+
+        self.assertEqual(len(adapter._PCB3D_TOOL_SLUGS), 10)
+        for slug in adapter._PCB3D_TOOL_SLUGS:
+            with self.subTest(slug=slug):
+                self.assertTrue(adapter._apply_tool(slug))
+                self.assertEqual(requested[-1], adapter._TOOL_COMMAND_IDS[slug])
+        before = len(requested)
+        self.assertFalse(adapter._apply_tool("extrude"))
+        self.assertFalse(adapter._apply_tool("pcb-profile"))
+        ui.activeToolbarTab.id = "PCBSketchTab"
+        self.assertFalse(adapter._apply_tool("pcb3d-hole"))
+        ui.activeToolbarTab = None
+        self.assertFalse(adapter._apply_tool("pcb3d-hole"))
+        ui.activeToolbarTab = types.SimpleNamespace(id="PCB3DTab")
+        ui.activeWorkspace.id = "FusionRenderEnvironment"
+        self.assertFalse(adapter._apply_tool("pcb3d-hole"))
+        self.assertEqual(len(requested), before)
+
+    def test_package3d_tool_dispatch_allows_only_package_page_slugs(self):
+        adapter = load_adapter()
+        requested = []
+
+        def definition_for(command_id):
+            requested.append(command_id)
+            return types.SimpleNamespace(execute=lambda: True)
+
+        ui = types.SimpleNamespace(
+            activeWorkspace=types.SimpleNamespace(id="Package3DEnvironment"),
+            activeToolbarTab=types.SimpleNamespace(id="Package3DTab"),
+            commandDefinitions=types.SimpleNamespace(itemById=definition_for))
+        adapter._app = types.SimpleNamespace(userInterface=ui)
+
+        expected = {
+            "move": "FusionMoveCommand",
+            "measure": "MeasureCommand",
+            "package-generator": "PackageGenerator",
+            "package-axial": "cmd_id_Axial",
+            "package-bga": "cmd_id_BGA",
+            "package-chip": "cmd_id_Chip",
+            "package-soic": "cmd_id_Soic",
+            "package-qfn": "cmd_id_Qfn",
+        }
+        self.assertEqual(adapter._PACKAGE3D_TOOL_SLUGS, frozenset(expected))
+        for slug, command_id in expected.items():
+            with self.subTest(slug=slug):
+                self.assertTrue(adapter._apply_tool(slug))
+                self.assertEqual(requested[-1], command_id)
+        before = len(requested)
+        self.assertFalse(adapter._apply_tool("extrude"))
+        self.assertFalse(adapter._apply_tool("pcb3d-settings"))
+        self.assertFalse(adapter._apply_tool("create-pcb"))
+        ui.activeToolbarTab.id = "SolidTab"
+        self.assertFalse(adapter._apply_tool("package-generator"))
+        ui.activeToolbarTab = None
+        self.assertFalse(adapter._apply_tool("package-generator"))
+        ui.activeToolbarTab = types.SimpleNamespace(id="Package3DTab")
+        ui.activeWorkspace.id = "FusionRenderEnvironment"
+        self.assertFalse(adapter._apply_tool("package-generator"))
         self.assertEqual(len(requested), before)
 
     def test_command_results_report_started_unavailable_and_error(self):
