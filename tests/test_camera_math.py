@@ -5,10 +5,37 @@ import sys
 import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "OpenSPMouseFusion"))
-from camera_math import move_camera, zoom_factor
+from camera_math import move_camera, standard_view_basis, zoom_factor
 
 
 class CameraMathTests(unittest.TestCase):
+    def test_standard_views_follow_the_viewcube_frame(self):
+        front = (0.0, 1.0, 0.0)
+        up = (0.0, 0.0, 1.0)
+        expected = {
+            "front": (0.0, -1.0, 0.0),
+            "back": (0.0, 1.0, 0.0),
+            "left": (-1.0, 0.0, 0.0),
+            "right": (1.0, 0.0, 0.0),
+            "top": (0.0, 0.0, 1.0),
+            "bottom": (0.0, 0.0, -1.0),
+        }
+        for name, direction in expected.items():
+            with self.subTest(name=name):
+                eye, screen_up = standard_view_basis(front, up, name)
+                self.assertEqual(eye, direction)
+                self.assertAlmostEqual(sum(a * b for a, b in zip(eye, screen_up)), 0.0)
+        eye, screen_up = standard_view_basis(front, up, "iso")
+        self.assertGreater(eye[0], 0.0)
+        self.assertLess(eye[1], 0.0)
+        self.assertGreater(eye[2], 0.0)
+        self.assertAlmostEqual(sum(a * b for a, b in zip(eye, screen_up)), 0.0)
+
+    def test_y_up_viewcube_rotates_standard_views(self):
+        eye, screen_up = standard_view_basis((0.0, 0.0, -1.0), (0.0, 1.0, 0.0), "top")
+        self.assertEqual(eye, (0.0, 1.0, 0.0))
+        self.assertEqual(screen_up, (0.0, 0.0, -1.0))
+
     def test_zoom_factor_matches_projection_scale(self):
         inward = zoom_factor(0.8, 0.05)
         outward = zoom_factor(-0.8, 0.05)

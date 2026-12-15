@@ -18,10 +18,12 @@ class FakeCamera:
     def __init__(self, camera_type):
         self.cameraType = camera_type
         self._orientation = 3  # FrontViewOrientation
+        self.orientation_set_count = 0
         self.eye = point(0.0, -10.0, 0.0)
         self.target = point(0.0, 0.0, 0.0)
         self.upVector = point(0.0, 0.0, 1.0)
         self.extents = (20.0, 10.0)
+        self.perspectiveAngle = 0.73
         self.isFitView = False
         self.isSmoothTransition = False
 
@@ -31,12 +33,19 @@ class FakeCamera:
 
     @viewOrientation.setter
     def viewOrientation(self, value):
+        self.orientation_set_count += 1
         self._orientation = value
         # The documented setter resets camera values except cameraType.
-        self.eye = point(0.0, -10.0, 0.0)
+        directions = {
+            3: (0.0, -10.0, 0.0),
+            4: (0.0, 0.0, 10.0),
+            8: (10.0, -10.0, 10.0),
+        }
+        self.eye = point(*directions.get(value, (0.0, -10.0, 0.0)))
         self.target = point(0.0, 0.0, 0.0)
         self.upVector = point(0.0, 0.0, 1.0)
         self.extents = (10.0, 10.0)
+        self.perspectiveAngle = 0.55
 
     def getExtents(self):
         return True, *self.extents
@@ -50,6 +59,8 @@ class FakeViewport:
     def __init__(self, camera):
         self._camera = camera
         self.refresh_count = 0
+        self.frontEyeDirection = point(0.0, 1.0, 0.0)
+        self.frontUpDirection = point(0.0, 0.0, 1.0)
 
     @property
     def camera(self):
@@ -283,7 +294,7 @@ class CameraAdapterTests(unittest.TestCase):
         self.assertEqual(viewport.camera.viewOrientation, 0)
         self.assertGreaterEqual(viewport.refresh_count, 1)
 
-    def test_view_assignment_refreshes_viewport(self):
+    def test_view_assignment_never_sets_view_orientation(self):
         adapter = load_adapter()
         viewport = FakeViewport(FakeCamera(camera_type=0))
         adapter._app = types.SimpleNamespace(activeViewport=viewport)
@@ -291,11 +302,40 @@ class CameraAdapterTests(unittest.TestCase):
 
         adapter._apply_view("front")
 
-        self.assertEqual(viewport.camera.viewOrientation, 3)
+        self.assertEqual(viewport.camera.orientation_set_count, 0)
         self.assertEqual(viewport.camera.eye.z, 0.0)
+        self.assertLess(viewport.camera.eye.y, 0.0)
         self.assertTrue(viewport.camera.isFitView)
         self.assertTrue(viewport.camera.isSmoothTransition)
-        self.assertEqual(viewport.refresh_count, 1)
+        self.assertEqual(viewport.refresh_count, 0)
+
+    def test_top_uses_viewcube_direction_without_changing_target(self):
+        adapter = load_adapter()
+        viewport = FakeViewport(FakeCamera(camera_type=0))
+        adapter._app = types.SimpleNamespace(activeViewport=viewport)
+        viewport._camera.eye = point(2.0, -8.0, 3.0)
+        viewport._camera.target = point(1.0, 2.0, 3.0)
+
+        adapter._apply_view("top")
+
+        self.assertEqual(viewport.camera.orientation_set_count, 0)
+        self.assertEqual((viewport.camera.target.x, viewport.camera.target.y,
+                          viewport.camera.target.z), (1.0, 2.0, 3.0))
+        self.assertAlmostEqual(viewport.camera.eye.x, 1.0)
+        self.assertAlmostEqual(viewport.camera.eye.y, 2.0)
+        self.assertGreater(viewport.camera.eye.z, 3.0)
+        self.assertTrue(viewport.camera.isFitView)
+        self.assertTrue(viewport.camera.isSmoothTransition)
+
+    def test_view_preserves_perspective_angle(self):
+        adapter = load_adapter()
+        viewport = FakeViewport(FakeCamera(camera_type=1))
+        viewport._camera.perspectiveAngle = 0.81
+        adapter._app = types.SimpleNamespace(activeViewport=viewport)
+
+        adapter._apply_view("top")
+
+        self.assertAlmostEqual(viewport.camera.perspectiveAngle, 0.81)
 
     def test_fit_preserves_orientation_and_home_uses_fitted_iso(self):
         adapter = load_adapter()
@@ -308,7 +348,10 @@ class CameraAdapterTests(unittest.TestCase):
         self.assertTrue(viewport.camera.isSmoothTransition)
 
         adapter._apply_view("home")
-        self.assertEqual(viewport.camera.viewOrientation, 8)
+        self.assertEqual(viewport.camera.orientation_set_count, 0)
+        self.assertGreater(viewport.camera.eye.x, 0.0)
+        self.assertLess(viewport.camera.eye.y, 0.0)
+        self.assertGreater(viewport.camera.eye.z, 0.0)
         self.assertTrue(viewport.camera.isFitView)
         self.assertTrue(viewport.camera.isSmoothTransition)
 

@@ -35,6 +35,31 @@ def normalized(a, fallback=(0.0, 0.0, 1.0)):
     return scale(a, 1.0 / magnitude) if magnitude > 1e-9 else fallback
 
 
+def standard_view_basis(front_eye_to_target, front_up, name):
+    """Return target-to-eye and screen-up unit vectors in the ViewCube frame."""
+    forward = normalized(front_eye_to_target)
+    up = normalized(sub(front_up, scale(forward, dot(front_up, forward))))
+    right = normalized(cross(forward, up))
+    if name == "front":
+        eye = scale(forward, -1.0)
+    elif name == "back":
+        eye = forward
+    elif name == "left":
+        eye = scale(right, -1.0)
+    elif name == "right":
+        eye = right
+    elif name == "top":
+        eye, up = up, forward
+    elif name == "bottom":
+        eye, up = scale(up, -1.0), scale(forward, -1.0)
+    elif name in ("iso", "home"):
+        eye = normalized(add(add(right, scale(forward, -1.0)), up))
+        up = normalized(sub(up, scale(eye, dot(up, eye))))
+    else:
+        raise ValueError("Unsupported standard view: " + name)
+    return eye, up
+
+
 def rotate(vector, axis, angle):
     """Rodrigues rotation of vector around a unit axis."""
     axis = normalized(axis)

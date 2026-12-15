@@ -139,23 +139,26 @@ def _apply_view(name):
     if viewport is None:
         return
     camera = viewport.camera
-    orientations = {
-        "front": "FrontViewOrientation", "back": "BackViewOrientation",
-        "left": "LeftViewOrientation", "right": "RightViewOrientation",
-        "top": "TopViewOrientation", "bottom": "BottomViewOrientation",
-        "iso": "IsoTopRightViewOrientation", "home": "IsoTopRightViewOrientation"
-    }
     if name != "fit":
-        value = orientations.get(name)
-        if value is None:
-            return
-        camera.viewOrientation = getattr(adsk.core.ViewOrientations, value)
-    # Apply orientation first: Fusion resets the camera pose when it changes.
-    # A standard view then frames the model; Fit keeps the current orientation.
+        # Build the standard views directly from the ViewCube frame. Setting
+        # viewOrientation resets Fusion's pose and can make the first part of an
+        # animated transition jump, even when set on a temporary camera.
+        front = viewport.frontEyeDirection
+        upright = viewport.frontUpDirection
+        direction, up = camera_math.standard_view_basis(
+            (front.x, front.y, front.z), (upright.x, upright.y, upright.z), name)
+        target = (camera.target.x, camera.target.y, camera.target.z)
+        distance = max(camera_math.length(camera_math.sub(
+            (camera.eye.x, camera.eye.y, camera.eye.z), target)), 1e-2)
+        camera.target = adsk.core.Point3D.create(*target)
+        camera.eye = adsk.core.Point3D.create(*camera_math.add(
+            target, camera_math.scale(direction, distance)))
+        camera.upVector = adsk.core.Vector3D.create(*up)
+    # Fit preserves the current orientation; the other views use the pose
+    # above. Fusion computes the final model framing on this single assignment.
     camera.isFitView = True
     camera.isSmoothTransition = True
     viewport.camera = camera
-    viewport.refresh()
     _last_applied_pose = None
 
 
