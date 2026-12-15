@@ -65,6 +65,17 @@ class FakeViewport:
             self._camera.eye = point(0.0, -10.0, 0.0)
 
 
+class StopAfterWaits:
+    def __init__(self, count):
+        self.remaining = count
+
+    def is_set(self):
+        return self.remaining <= 0
+
+    def wait(self, _seconds):
+        self.remaining -= 1
+
+
 def load_adapter():
     core = types.ModuleType("adsk.core")
     core.CustomEventHandler = object
@@ -86,6 +97,47 @@ def load_adapter():
 
 
 class CameraAdapterTests(unittest.TestCase):
+    def test_failed_idle_reconnects_do_not_fire_rest_events(self):
+        adapter = load_adapter()
+        adapter._stop = StopAfterWaits(3)
+        events = []
+        adapter._queue_event = events.append
+
+        with patch.object(adapter.socket, "create_connection",
+                          side_effect=ConnectionRefusedError) as connect:
+            adapter._connection_loop()
+
+        self.assertEqual(connect.call_count, 3)
+        self.assertEqual(events, [])
+
+    def test_session_disconnect_fires_one_rest_event(self):
+        adapter = load_adapter()
+        adapter._stop = StopAfterWaits(1)
+        events = []
+        adapter._queue_event = events.append
+
+        class Connection:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return None
+
+            def settimeout(self, _seconds):
+                pass
+
+            def sendall(self, _payload):
+                pass
+
+            def recv(self, _size):
+                return b""
+
+        with patch.object(adapter.socket, "create_connection",
+                          return_value=Connection()):
+            adapter._connection_loop()
+
+        self.assertEqual(events, [{"t": "rest"}])
+
     def test_falsey_fire_result_does_not_repeat_one_shot_view(self):
         for result in (None, False):
             with self.subTest(result=result):

@@ -159,11 +159,13 @@ def _queue_event(message):
 def _connection_loop():
     global _socket
     while not _stop.is_set():
+        had_session = False
         try:
             with socket.create_connection((_HOST, _PORT), timeout=2.0) as connection:
                 _socket = connection
                 connection.settimeout(0.02)
                 connection.sendall(b'{"t":"hello","app":"openspmouse-fusion"}\n')
+                had_session = True
                 buffer = b""
                 current = {"t": "rest"}
                 rest_pending = False
@@ -210,7 +212,8 @@ def _connection_loop():
             pass
         finally:
             _socket = None
-            _queue_event({"t": "rest"})
+            if had_session and not _stop.is_set():
+                _queue_event({"t": "rest"})
         _stop.wait(1.0)
 
 
