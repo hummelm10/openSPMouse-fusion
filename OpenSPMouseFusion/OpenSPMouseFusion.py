@@ -22,6 +22,8 @@ move_camera = camera_math.move_camera
 _EVENT_ID = "OpenSPMouseFusionMotionV1"
 _HOST = "127.0.0.1"
 _PORT = 39030
+_MOTION_HZ = 60.0
+_REFRESH_HZ = 30.0
 _app = None
 _event = None
 _handler = None
@@ -33,6 +35,8 @@ _pending_lock = threading.Lock()
 _last_frame_at = None
 _last_applied_pose = None
 _camera_override_logged = False
+_last_refresh_at = None
+_refresh_pending = False
 
 
 def _pose_to_tuples(camera):
@@ -50,11 +54,12 @@ def _pose_changed(expected, current):
 
 def _apply_motion(axes):
     global _last_frame_at, _last_applied_pose, _camera_override_logged
+    global _last_refresh_at, _refresh_pending
     viewport = _app.activeViewport
     if viewport is None:
         return
     now = time.monotonic()
-    seconds = min(now - _last_frame_at, 0.05) if _last_frame_at is not None else 1.0 / 20.0
+    seconds = min(now - _last_frame_at, 0.05) if _last_frame_at is not None else 1.0 / _MOTION_HZ
     _last_frame_at = now
     if not any(axes):
         return
@@ -89,6 +94,15 @@ def _apply_motion(axes):
     camera.isSmoothTransition = False
     viewport.camera = camera
     _last_applied_pose = _pose_to_tuples(viewport.camera)
+    # Fusion can accept camera values without repainting until another UI event.
+    # Refresh at a bounded rate so motion remains visible without monopolizing
+    # the main thread with redundant redraws.
+    if _last_refresh_at is None or now - _last_refresh_at >= 1.0 / _REFRESH_HZ:
+        viewport.refresh()
+        _last_refresh_at = now
+        _refresh_pending = False
+    else:
+        _refresh_pending = True
 
 
 def _apply_view(name):
@@ -112,12 +126,14 @@ def _apply_view(name):
         camera.viewOrientation = getattr(adsk.core.ViewOrientations, value)
     camera.isSmoothTransition = False
     viewport.camera = camera
+    viewport.refresh()
     _last_applied_pose = None
 
 
 class _MotionHandler(adsk.core.CustomEventHandler):
     def notify(self, args):
         global _pending, _last_frame_at, _last_applied_pose
+        global _refresh_pending, _last_refresh_at
         try:
             message = json.loads(args.additionalInfo)
             kind = message.get("t")
@@ -126,6 +142,12 @@ class _MotionHandler(adsk.core.CustomEventHandler):
                              ("tx", "ty", "tz", "rx", "ry", "rz"))
                 _apply_motion(axes)
             elif kind == "rest":
+                if _refresh_pending:
+                    viewport = _app.activeViewport
+                    if viewport is not None:
+                        viewport.refresh()
+                        _last_refresh_at = time.monotonic()
+                    _refresh_pending = False
                 _last_frame_at = None
                 _last_applied_pose = None
             elif kind == "view":
@@ -156,6 +178,15 @@ def _queue_event(message):
     return False
 
 
+def _queue_rest_when_ready():
+    # A disconnect can race a queued motion event. Wait for its handler to
+    # release the single-event gate, then clear motion and flush the last view.
+    while not _stop.is_set():
+        if _queue_event({"t": "rest"}):
+            return
+        _stop.wait(0.01)
+
+
 def _connection_loop():
     global _socket
     while not _stop.is_set():
@@ -163,7 +194,7 @@ def _connection_loop():
         try:
             with socket.create_connection((_HOST, _PORT), timeout=2.0) as connection:
                 _socket = connection
-                connection.settimeout(0.02)
+                connection.settimeout(0.005)
                 connection.sendall(b'{"t":"hello","app":"openspmouse-fusion"}\n')
                 had_session = True
                 buffer = b""
@@ -207,19 +238,20 @@ def _connection_loop():
                             rest_pending = False
                         elif current.get("t") == "motion":
                             _queue_event(current)
-                        next_frame = now + 1.0 / 20.0
+                        next_frame = now + 1.0 / _MOTION_HZ
         except (OSError, ValueError):
             pass
         finally:
             _socket = None
             if had_session and not _stop.is_set():
-                _queue_event({"t": "rest"})
+                _queue_rest_when_ready()
         _stop.wait(1.0)
 
 
 def run(context):
     global _app, _event, _handler, _thread, _last_frame_at
     global _last_applied_pose, _camera_override_logged
+    global _last_refresh_at, _refresh_pending
     try:
         _app = adsk.core.Application.get()
         _event = _app.registerCustomEvent(_EVENT_ID)
@@ -229,6 +261,8 @@ def run(context):
         _last_frame_at = None
         _last_applied_pose = None
         _camera_override_logged = False
+        _last_refresh_at = None
+        _refresh_pending = False
         _thread = threading.Thread(target=_connection_loop, name="OpenSPMouse Fusion", daemon=True)
         _thread.start()
     except Exception:

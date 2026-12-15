@@ -114,7 +114,10 @@ class CameraAdapterTests(unittest.TestCase):
         adapter = load_adapter()
         adapter._stop = StopAfterWaits(1)
         events = []
-        adapter._queue_event = events.append
+        def queue_event(message):
+            events.append(message)
+            return True
+        adapter._queue_event = queue_event
 
         class Connection:
             def __enter__(self):
@@ -137,6 +140,24 @@ class CameraAdapterTests(unittest.TestCase):
             adapter._connection_loop()
 
         self.assertEqual(events, [{"t": "rest"}])
+
+    def test_disconnect_retries_rest_after_inflight_motion(self):
+        adapter = load_adapter()
+        sent = []
+        waits = []
+        adapter._pending = True  # Motion is still in Fusion's event queue.
+        adapter._app = types.SimpleNamespace(
+            fireCustomEvent=lambda _event_id, payload: sent.append(payload))
+
+        def wait(delay):
+            waits.append(delay)
+            adapter._pending = False  # The in-flight handler finishes.
+
+        adapter._stop = types.SimpleNamespace(is_set=lambda: False, wait=wait)
+        adapter._queue_rest_when_ready()
+
+        self.assertEqual(waits, [0.01])
+        self.assertEqual(sent, ['{"t":"rest"}'])
 
     def test_falsey_fire_result_does_not_repeat_one_shot_view(self):
         for result in (None, False):
@@ -175,9 +196,9 @@ class CameraAdapterTests(unittest.TestCase):
         self.assertGreater(first_height, 0.0)
         self.assertGreater(viewport.camera.eye.z, first_height)
         self.assertEqual(viewport.camera.viewOrientation, 0)
-        self.assertEqual(viewport.refresh_count, 0)
+        self.assertGreaterEqual(viewport.refresh_count, 1)
 
-    def test_view_assignment_is_visible_without_forced_refresh(self):
+    def test_view_assignment_refreshes_viewport(self):
         adapter = load_adapter()
         viewport = FakeViewport(FakeCamera(camera_type=0))
         adapter._app = types.SimpleNamespace(activeViewport=viewport)
@@ -187,7 +208,7 @@ class CameraAdapterTests(unittest.TestCase):
 
         self.assertEqual(viewport.camera.viewOrientation, 3)
         self.assertEqual(viewport.camera.eye.z, 0.0)
-        self.assertEqual(viewport.refresh_count, 0)
+        self.assertEqual(viewport.refresh_count, 1)
 
     def test_orthographic_zoom_scales_preserved_extents(self):
         adapter = load_adapter()
@@ -200,7 +221,26 @@ class CameraAdapterTests(unittest.TestCase):
         self.assertLess(width, 20.0)
         self.assertAlmostEqual(width / height, 2.0)
         self.assertEqual(viewport.camera.viewOrientation, 0)
-        self.assertEqual(viewport.refresh_count, 0)
+        self.assertEqual(viewport.refresh_count, 1)
+
+    def test_motion_redraw_is_rate_limited_and_rest_flushes_final_pose(self):
+        adapter = load_adapter()
+        viewport = FakeViewport(FakeCamera(camera_type=1))
+        adapter._app = types.SimpleNamespace(activeViewport=viewport, log=lambda _: None)
+        axes = (0.0, 0.0, 0.0, 0.5, 0.0, 0.0)
+
+        with patch.object(adapter.time, "monotonic", side_effect=[10.0, 10.01, 10.02]):
+            adapter._apply_motion(axes)
+            first_eye = viewport.camera.eye.z
+            adapter._apply_motion(axes)
+            final_eye = viewport.camera.eye.z
+            self.assertEqual(viewport.refresh_count, 1)
+            self.assertGreater(final_eye, first_eye)
+            adapter._MotionHandler().notify(
+                types.SimpleNamespace(additionalInfo='{"t":"rest"}'))
+
+        self.assertEqual(viewport.refresh_count, 2)
+        self.assertFalse(adapter._refresh_pending)
 
 
 if __name__ == "__main__":
