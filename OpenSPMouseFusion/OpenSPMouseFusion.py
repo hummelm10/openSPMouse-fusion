@@ -37,6 +37,9 @@ _DESIGN_TAB_IDS = frozenset({
     "BasefeatureSurfaceTab", "SketchTab", "EditSnapshotTab",
     "ParaMeshBaseFeatureTab",
 })
+_CONTEXT_PROBE_MARKER = "enable-fusion-context-probe"
+_CONTEXT_PROBE_OUTPUT = "fusion-context-probe.json"
+_MAX_CONTEXT_PROBE_RECORDS = 64
 # Only symbolic actions with catalog-confirmed public command IDs can be
 # started by loopback messages. Never resolve a caller-supplied command ID.
 _TOOL_COMMAND_IDS = {
@@ -149,6 +152,10 @@ _last_context = None
 _last_context_sample_at = None
 _context_updates = queue.SimpleQueue()
 _command_results = queue.SimpleQueue()
+_context_probe_updates = queue.SimpleQueue()
+_context_probe_enabled = False
+_last_context_probe_signature = None
+_context_probe_records = []
 
 
 def _current_context():
@@ -173,6 +180,90 @@ def _current_context():
             if tab_id in _DESIGN_TAB_IDS else "fusion.design")
 
 
+def _probe_directory():
+    local_app_data = os.environ.get("LOCALAPPDATA")
+    return os.path.join(local_app_data, "OpenSPMouse") if local_app_data else None
+
+
+def _probe_id(value):
+    return value if isinstance(value, str) and len(value) <= 128 else None
+
+
+def _probe_property(value, name):
+    try:
+        return getattr(value, name) if value is not None else None
+    except (AttributeError, RuntimeError):
+        return None
+
+
+def _probe_bool(value):
+    return value if isinstance(value, bool) else None
+
+
+def _sample_context_probe():
+    """Read UI IDs on Fusion's main thread; file I/O stays on the socket worker."""
+    global _last_context_probe_signature
+    if not _context_probe_enabled:
+        return
+    ui = _probe_property(_app, "userInterface")
+    workspace = _probe_property(ui, "activeWorkspace")
+    tab = _probe_property(ui, "activeToolbarTab")
+    edit_object = _probe_property(_app, "activeEditObject")
+    active_command = _probe_property(ui, "activeCommand")
+    design_workspace = None
+    workspaces = _probe_property(ui, "workspaces")
+    try:
+        if workspaces is not None:
+            design_workspace = workspaces.itemById(_DESIGN_WORKSPACE_ID)
+    except (AttributeError, RuntimeError):
+        pass
+    form_tab = None
+    tabs = _probe_property(design_workspace, "toolbarTabs")
+    try:
+        if tabs is not None:
+            form_tab = tabs.itemById("FormTab")
+    except (AttributeError, RuntimeError):
+        if tabs is not None:
+            try:
+                form_tab = next((item for item in tabs
+                                 if _probe_property(item, "id") == "FormTab"), None)
+            except (TypeError, RuntimeError):
+                pass
+    values = (
+        _probe_id(_probe_property(workspace, "id")),
+        _probe_id(_probe_property(tab, "id")),
+        _probe_id(_probe_property(edit_object, "objectType")),
+        _probe_id(_probe_property(active_command, "id")),
+        _probe_bool(_probe_property(form_tab, "isActive")),
+        _probe_bool(_probe_property(form_tab, "isVisible")),
+    )
+    if values == _last_context_probe_signature:
+        return
+    _last_context_probe_signature = values
+    _context_probe_updates.put(dict(zip((
+        "activeWorkspaceId", "activeToolbarTabId", "activeEditObjectType",
+        "activeCommandId", "formTabIsActive", "formTabIsVisible"), values)))
+
+
+def _write_context_probe_record(record):
+    directory = _probe_directory()
+    if directory is None:
+        return
+    _context_probe_records.append(record)
+    del _context_probe_records[:-_MAX_CONTEXT_PROBE_RECORDS]
+    os.makedirs(directory, exist_ok=True)
+    output = os.path.join(directory, _CONTEXT_PROBE_OUTPUT)
+    temporary = output + ".tmp"
+    try:
+        with open(temporary, "w", encoding="utf-8") as stream:
+            json.dump({"schemaVersion": 1, "records": _context_probe_records}, stream)
+            stream.write("\n")
+        os.replace(temporary, output)
+    finally:
+        if os.path.exists(temporary):
+            os.remove(temporary)
+
+
 def _sample_context():
     global _last_context, _last_context_sample_at
     now = time.monotonic()
@@ -181,6 +272,7 @@ def _sample_context():
         return
     _last_context_sample_at = now
     value = _current_context()
+    _sample_context_probe()
     if value != _last_context:
         _last_context = value
         _context_updates.put(value)
@@ -429,6 +521,8 @@ def _connection_loop():
                     _context_updates.get_nowait()
                 while not _command_results.empty():
                     _command_results.get_nowait()
+                while not _context_probe_updates.empty():
+                    _context_probe_updates.get_nowait()
                 _last_context = None
                 _last_context_sample_at = None
                 connection.sendall(b'{"t":"hello","app":"openspmouse-fusion"}\n')
@@ -488,6 +582,13 @@ def _connection_loop():
                         result = _command_results.get_nowait()
                         connection.sendall((json.dumps(result, separators=(",", ":")) +
                                             "\n").encode("utf-8"))
+                    while not _context_probe_updates.empty():
+                        record = _context_probe_updates.get_nowait()
+                        try:
+                            _write_context_probe_record(record)
+                        except (OSError, ValueError):
+                            # Diagnostic I/O must never stop navigation.
+                            pass
         except (OSError, ValueError):
             pass
         finally:
@@ -501,6 +602,7 @@ def run(context):
     global _app, _event, _handler, _thread, _last_frame_at
     global _last_applied_pose, _camera_override_logged
     global _last_refresh_at, _refresh_pending
+    global _context_probe_enabled, _last_context_probe_signature, _context_probe_records
     try:
         _app = adsk.core.Application.get()
         _event = _app.registerCustomEvent(_EVENT_ID)
@@ -512,6 +614,11 @@ def run(context):
         _camera_override_logged = False
         _last_refresh_at = None
         _refresh_pending = False
+        directory = _probe_directory()
+        _context_probe_enabled = (directory is not None and os.path.isfile(
+            os.path.join(directory, _CONTEXT_PROBE_MARKER)))
+        _last_context_probe_signature = None
+        _context_probe_records = []
         _thread = threading.Thread(target=_connection_loop, name="OpenSPMouse Fusion", daemon=True)
         _thread.start()
     except Exception:

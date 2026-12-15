@@ -6,6 +6,7 @@ import importlib.util
 import json
 import pathlib
 import sys
+import tempfile
 import types
 import unittest
 from unittest.mock import Mock, patch
@@ -116,6 +117,68 @@ def load_adapter():
 
 
 class CameraAdapterTests(unittest.TestCase):
+    def test_opt_in_context_probe_records_only_changed_ui_ids(self):
+        adapter = load_adapter()
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = pathlib.Path(temporary) / "OpenSPMouse"
+            directory.mkdir()
+            form_tab = types.SimpleNamespace(id="FormTab", isActive=False,
+                                             isVisible=False)
+            design = types.SimpleNamespace(toolbarTabs=types.SimpleNamespace(
+                itemById=lambda identifier: form_tab if identifier == "FormTab" else None))
+            ui = types.SimpleNamespace(
+                activeWorkspace=types.SimpleNamespace(id="FusionSolidEnvironment"),
+                activeToolbarTab=types.SimpleNamespace(id="ToolsTab"),
+                activeCommand=None,
+                workspaces=types.SimpleNamespace(itemById=lambda identifier: design))
+            adapter._app = types.SimpleNamespace(
+                userInterface=ui,
+                activeEditObject=types.SimpleNamespace(objectType="adsk::fusion::Component"))
+            with patch.dict(adapter.os.environ, {"LOCALAPPDATA": temporary}):
+                adapter._sample_context_probe()
+                self.assertTrue(adapter._context_probe_updates.empty())
+                (directory / "enable-fusion-context-probe").touch()
+                adapter._context_probe_enabled = True
+                adapter._sample_context_probe()
+                adapter._sample_context_probe()
+                ui.activeWorkspace.id = "FusionSculptEnvironment"
+                ui.activeToolbarTab = None
+                ui.activeCommand = types.SimpleNamespace(id="SculptEditForm")
+                adapter._app.activeEditObject.objectType = "adsk::fusion::FormFeature"
+                form_tab.isActive = True
+                form_tab.isVisible = True
+                adapter._sample_context_probe()
+
+                first = adapter._context_probe_updates.get_nowait()
+                second = adapter._context_probe_updates.get_nowait()
+                self.assertTrue(adapter._context_probe_updates.empty())
+                adapter._write_context_probe_record(first)
+                adapter._write_context_probe_record(second)
+                saved = json.loads((directory / "fusion-context-probe.json").read_text(
+                    encoding="utf-8"))
+                self.assertEqual(saved["schemaVersion"], 1)
+                self.assertEqual(saved["records"], [first, second])
+                self.assertEqual(second, {
+                    "activeWorkspaceId": "FusionSculptEnvironment",
+                    "activeToolbarTabId": None,
+                    "activeEditObjectType": "adsk::fusion::FormFeature",
+                    "activeCommandId": "SculptEditForm",
+                    "formTabIsActive": True,
+                    "formTabIsVisible": True,
+                })
+
+    def test_context_probe_history_is_bounded(self):
+        adapter = load_adapter()
+        with tempfile.TemporaryDirectory() as temporary:
+            with patch.dict(adapter.os.environ, {"LOCALAPPDATA": temporary}):
+                for index in range(70):
+                    adapter._write_context_probe_record({"activeToolbarTabId": str(index)})
+                path = pathlib.Path(temporary) / "OpenSPMouse" / "fusion-context-probe.json"
+                saved = json.loads(path.read_text(encoding="utf-8"))["records"]
+                self.assertEqual(len(saved), adapter._MAX_CONTEXT_PROBE_RECORDS)
+                self.assertEqual(saved[0]["activeToolbarTabId"], "6")
+                self.assertEqual(saved[-1]["activeToolbarTabId"], "69")
+
     def test_connection_sends_initial_context_from_main_thread_probe(self):
         adapter = load_adapter()
         adapter._stop = StopAfterWaits(1)

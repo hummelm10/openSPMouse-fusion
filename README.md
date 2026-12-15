@@ -26,3 +26,13 @@ The adapter accepts `fit`, `home`, `front`, `back`, `left`, `right`, `top`, `bot
 
 For matching desktop builds, each numbered tool or view request carries an ID. The add-in returns whether Fusion accepted the native command, whether it was unavailable in the current workspace or selection, or whether an exception occurred. This confirms command initiation, not completion of a modeling operation; the visible Fusion tool and resulting design remain the final check.
 
+## Opt-in context diagnostic
+
+To inspect a Fusion contextual environment such as Form, create an empty
+`%LOCALAPPDATA%\OpenSPMouse\enable-fusion-context-probe` file **before**
+starting or reloading the add-in. The add-in writes only workspace, toolbar,
+edit-object, and command IDs plus Form-tab visibility flags to
+`%LOCALAPPDATA%\OpenSPMouse\fusion-context-probe.json`. It keeps at most 64
+state changes and writes them off Fusion's main thread. Remove the marker and
+reload the add-in to turn the probe off. This diagnostic is disabled by default.
+

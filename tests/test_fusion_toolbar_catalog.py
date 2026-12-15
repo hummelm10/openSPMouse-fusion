@@ -57,6 +57,8 @@ class ToolbarCatalogTests(unittest.TestCase):
         result = CATALOG.capture_design_toolbar(fake_fusion_ui(), "test-time")
 
         self.assertEqual(result["activeTabId"], "SolidTab")
+        self.assertEqual(result["activeWorkspaceId"], "FusionSolidEnvironment")
+        self.assertEqual(result["activeToolbarTabId"], "SolidTab")
         self.assertEqual([tab["id"] for tab in result["tabs"]],
                          ["SolidTab", "MeshEnvironmentTab"])
         dropdown = result["tabs"][0]["panels"][0]["controls"][0]
@@ -72,21 +74,26 @@ class ToolbarCatalogTests(unittest.TestCase):
         ui = fake_fusion_ui()
         ui.activeToolbarTab = None
         ui.activeWorkspace = value(id="OtherEnvironment")
+        ui.activeToolbarTab = value(id="FormTab")
 
         result = CATALOG.capture_design_toolbar(ui, "test-time")
 
         self.assertIsNone(result["activeTabId"])
+        self.assertEqual(result["activeWorkspaceId"], "OtherEnvironment")
+        self.assertEqual(result["activeToolbarTabId"], "FormTab")
         self.assertEqual(result["tabs"][0]["id"], "SolidTab")
 
     def test_explicit_write_produces_json_and_no_fusion_command_runs(self):
-        application = value(userInterface=fake_fusion_ui())
+        application = value(userInterface=fake_fusion_ui(),
+                            activeEditObject=value(objectType="adsk::fusion::FormFeature"))
         with tempfile.TemporaryDirectory() as directory:
             path = pathlib.Path(directory) / "catalog.json"
             returned = CATALOG.write_design_toolbar_catalog(application, path)
 
             self.assertEqual(returned, str(path))
-            self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["tabs"][0]["id"],
-                             "SolidTab")
+            written = json.loads(path.read_text(encoding="utf-8"))
+            self.assertEqual(written["tabs"][0]["id"], "SolidTab")
+            self.assertEqual(written["activeEditObjectType"], "adsk::fusion::FormFeature")
             self.assertFalse(path.with_suffix(".json.tmp").exists())
 
     def test_design_workspace_is_required(self):

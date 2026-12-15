@@ -94,6 +94,8 @@ def capture_design_toolbar(user_interface, captured_at_utc=None):
             datetime.timezone.utc).isoformat(),
         "source": "Autodesk Fusion public UserInterface API",
         "workspace": {"id": _read(workspace, "id"), "name": _read(workspace, "name")},
+        "activeWorkspaceId": _read(active_workspace, "id"),
+        "activeToolbarTabId": _read(active_tab, "id"),
         "activeTabId": _read(active_tab, "id") if in_design else None,
         "tabs": tabs,
     }
@@ -108,6 +110,10 @@ def write_design_toolbar_catalog(application, output_path=None):
         output_path = os.path.join(local_app_data, "OpenSPMouse", CATALOG_NAME)
     output_path = os.fspath(output_path)
     payload = capture_design_toolbar(application.userInterface)
+    active_edit_object = _read(application, "activeEditObject")
+    payload["activeEditObjectType"] = _read(active_edit_object, "objectType")
+    active_command = _read(application.userInterface, "activeCommand")
+    payload["activeCommandId"] = _read(active_command, "id")
     directory = os.path.dirname(os.path.abspath(output_path))
     os.makedirs(directory, exist_ok=True)
     temporary_path = output_path + ".tmp"
