@@ -1,0 +1,250 @@
+# SPDX-License-Identifier: GPL-3.0-only WITH OpenSPMouse-Fusion-exception
+"""Personal OpenSPMouse adapter. No Autodesk or 3Dconnexion source is bundled."""
+
+import importlib
+import json
+import os
+import socket
+import sys
+import threading
+import time
+import traceback
+
+import adsk.core
+
+sys.path.insert(0, os.path.dirname(__file__))
+import camera_math
+
+importlib.reload(camera_math)
+move_camera = camera_math.move_camera
+
+
+_EVENT_ID = "OpenSPMouseFusionMotionV1"
+_HOST = "127.0.0.1"
+_PORT = 39030
+_app = None
+_event = None
+_handler = None
+_thread = None
+_stop = threading.Event()
+_socket = None
+_pending = False
+_pending_lock = threading.Lock()
+_last_frame_at = None
+_last_applied_pose = None
+_camera_override_logged = False
+
+
+def _pose_to_tuples(camera):
+    return ((camera.eye.x, camera.eye.y, camera.eye.z),
+            (camera.target.x, camera.target.y, camera.target.z),
+            (camera.upVector.x, camera.upVector.y, camera.upVector.z))
+
+
+def _pose_changed(expected, current):
+    distance = max(1.0, camera_math.length(camera_math.sub(expected[0], expected[1])))
+    return (camera_math.length(camera_math.sub(expected[0], current[0])) > 0.005 * distance
+            or camera_math.length(camera_math.sub(expected[1], current[1])) > 0.005 * distance
+            or camera_math.length(camera_math.sub(expected[2], current[2])) > 0.005)
+
+
+def _apply_motion(axes):
+    global _last_frame_at, _last_applied_pose, _camera_override_logged
+    viewport = _app.activeViewport
+    if viewport is None:
+        return
+    now = time.monotonic()
+    seconds = min(now - _last_frame_at, 0.05) if _last_frame_at is not None else 1.0 / 20.0
+    _last_frame_at = now
+    if not any(axes):
+        return
+    camera = viewport.camera
+    current_pose = _pose_to_tuples(camera)
+    if (_last_applied_pose is not None and not _camera_override_logged
+            and _pose_changed(_last_applied_pose, current_pose)):
+        _app.log("OpenSPMouse Fusion: viewport camera changed between motion frames; "
+                 "another controller or Fusion may be updating the view")
+        _camera_override_logged = True
+    eye, target, up = current_pose
+    eye, target, up = move_camera(eye, target, up, axes, seconds)
+
+    is_orthographic = camera.cameraType == adsk.core.CameraTypes.OrthographicCameraType
+    if is_orthographic:
+        has_extents, width, height = camera.getExtents()
+        if not has_extents:
+            raise RuntimeError("Fusion did not provide orthographic camera extents")
+
+    # A standard view can retain its ViewCube orientation when the pose is edited.
+    # Set arbitrary first: Fusion resets camera values when viewOrientation is set.
+    if camera.viewOrientation != adsk.core.ViewOrientations.ArbitraryViewOrientation:
+        camera.viewOrientation = adsk.core.ViewOrientations.ArbitraryViewOrientation
+    camera.isFitView = False
+    if is_orthographic:
+        factor = camera_math.zoom_factor(axes[1], seconds)
+        if not camera.setExtents(width * factor, height * factor):
+            raise RuntimeError("Fusion rejected orthographic camera extents")
+    camera.eye = adsk.core.Point3D.create(*eye)
+    camera.target = adsk.core.Point3D.create(*target)
+    camera.upVector = adsk.core.Vector3D.create(*up)
+    camera.isSmoothTransition = False
+    viewport.camera = camera
+    viewport.refresh()
+    _last_applied_pose = _pose_to_tuples(viewport.camera)
+
+
+def _apply_view(name):
+    global _last_applied_pose
+    viewport = _app.activeViewport
+    if viewport is None:
+        return
+    camera = viewport.camera
+    if name in ("fit", "home"):
+        camera.isFitView = True
+    else:
+        orientations = {
+            "front": "FrontViewOrientation", "back": "BackViewOrientation",
+            "left": "LeftViewOrientation", "right": "RightViewOrientation",
+            "top": "TopViewOrientation", "bottom": "BottomViewOrientation",
+            "iso": "IsoTopRightViewOrientation"
+        }
+        value = orientations.get(name)
+        if value is None:
+            return
+        camera.viewOrientation = getattr(adsk.core.ViewOrientations, value)
+    camera.isSmoothTransition = False
+    viewport.camera = camera
+    viewport.refresh()
+    _last_applied_pose = None
+
+
+class _MotionHandler(adsk.core.CustomEventHandler):
+    def notify(self, args):
+        global _pending, _last_frame_at, _last_applied_pose
+        try:
+            message = json.loads(args.additionalInfo)
+            kind = message.get("t")
+            if kind == "motion":
+                axes = tuple(float(message.get(key, 0.0)) for key in
+                             ("tx", "ty", "tz", "rx", "ry", "rz"))
+                _apply_motion(axes)
+            elif kind == "rest":
+                _last_frame_at = None
+                _last_applied_pose = None
+            elif kind == "view":
+                _apply_view(str(message.get("name", "")))
+        except Exception:
+            adsk.core.Application.log("OpenSPMouse Fusion event error:\n" + traceback.format_exc())
+        finally:
+            with _pending_lock:
+                _pending = False
+
+
+def _queue_event(message):
+    global _pending
+    with _pending_lock:
+        if _pending:
+            return False
+        _pending = True
+    try:
+        if _app.fireCustomEvent(_EVENT_ID, json.dumps(message, separators=(",", ":"))):
+            return True
+    except Exception:
+        pass
+    with _pending_lock:
+        _pending = False
+    return False
+
+
+def _connection_loop():
+    global _socket
+    while not _stop.is_set():
+        try:
+            with socket.create_connection((_HOST, _PORT), timeout=2.0) as connection:
+                _socket = connection
+                connection.settimeout(0.02)
+                connection.sendall(b'{"t":"hello","app":"openspmouse-fusion"}\n')
+                buffer = b""
+                current = {"t": "rest"}
+                rest_pending = False
+                view_queue = []
+                next_frame = time.monotonic()
+                while not _stop.is_set():
+                    try:
+                        packet = connection.recv(4096)
+                        if not packet:
+                            break
+                        buffer += packet
+                        if len(buffer) > 32768:
+                            buffer = b""
+                        while b"\n" in buffer:
+                            raw, buffer = buffer.split(b"\n", 1)
+                            if len(raw) > 4096:
+                                continue
+                            try:
+                                message = json.loads(raw)
+                            except (ValueError, UnicodeDecodeError):
+                                continue
+                            if not isinstance(message, dict):
+                                continue
+                            if message.get("t") == "motion":
+                                current = message
+                                rest_pending = False
+                            elif message.get("t") == "rest":
+                                current = message
+                                rest_pending = True
+                            elif message.get("t") == "view":
+                                view_queue.append(message)
+                    except socket.timeout:
+                        pass
+                    now = time.monotonic()
+                    if now >= next_frame:
+                        if view_queue and _queue_event(view_queue[0]):
+                            view_queue.pop(0)
+                        elif rest_pending and _queue_event({"t": "rest"}):
+                            rest_pending = False
+                        elif current.get("t") == "motion":
+                            _queue_event(current)
+                        next_frame = now + 1.0 / 20.0
+        except (OSError, ValueError):
+            pass
+        finally:
+            _socket = None
+            _queue_event({"t": "rest"})
+        _stop.wait(1.0)
+
+
+def run(context):
+    global _app, _event, _handler, _thread, _last_frame_at
+    global _last_applied_pose, _camera_override_logged
+    try:
+        _app = adsk.core.Application.get()
+        _event = _app.registerCustomEvent(_EVENT_ID)
+        _handler = _MotionHandler()
+        _event.add(_handler)
+        _stop.clear()
+        _last_frame_at = None
+        _last_applied_pose = None
+        _camera_override_logged = False
+        _thread = threading.Thread(target=_connection_loop, name="OpenSPMouse Fusion", daemon=True)
+        _thread.start()
+    except Exception:
+        print("OpenSPMouse Fusion startup error:\n" + traceback.format_exc())
+
+
+def stop(context):
+    global _event, _handler, _thread, _socket
+    _stop.set()
+    if _socket is not None:
+        try:
+            _socket.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+    if _thread is not None:
+        _thread.join(timeout=2.0)
+        _thread = None
+    if _event is not None:
+        if _handler is not None:
+            _event.remove(_handler)
+        _app.unregisterCustomEvent(_EVENT_ID)
+    _event = None
+    _handler = None

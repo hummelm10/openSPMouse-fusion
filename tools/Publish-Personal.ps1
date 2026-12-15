@@ -31,6 +31,13 @@ foreach ($repoPath in @($coreRoot, $fusionRoot)) {
     $pending = (& git -C $repoPath status --porcelain)
     Assert-CommandSuccess "Git status at $repoPath"
     if ($pending) { throw "Commit changes in $repoPath before building a personal release." }
+    $localCommit = (& git -C $repoPath rev-parse HEAD).Trim()
+    Assert-CommandSuccess "Local revision at $repoPath"
+    $remoteCommit = (& git -C $repoPath rev-parse origin/main).Trim()
+    Assert-CommandSuccess "Pushed revision at $repoPath"
+    if ($localCommit -ne $remoteCommit) {
+        throw "Push $repoPath before building a personal release."
+    }
 }
 
 $addinSource = Join-Path $fusionRoot 'OpenSPMouseFusion'
@@ -55,9 +62,21 @@ Assert-CommandSuccess 'OpenSPMouse publish'
 
 $addinOutput = Join-Path $stage 'FusionAddIn'
 New-Item -ItemType Directory -Path $addinOutput -Force | Out-Null
-Copy-Item -LiteralPath $addinSource -Destination $addinOutput -Recurse
+$trackedAddinFiles = @(& git -C $fusionRoot ls-files -- 'OpenSPMouseFusion')
+Assert-CommandSuccess 'Fusion source file listing'
+foreach ($sourceFile in $trackedAddinFiles) {
+    $relativePath = $sourceFile.Substring('OpenSPMouseFusion/'.Length)
+    $destination = Join-Path $addinOutput (Join-Path 'OpenSPMouseFusion' $relativePath)
+    New-Item -ItemType Directory -Path (Split-Path $destination -Parent) -Force | Out-Null
+    Copy-Item -LiteralPath (Join-Path $fusionRoot $sourceFile) -Destination $destination
+}
 Copy-Item -LiteralPath (Join-Path $coreRoot 'docs/setup.md') -Destination (Join-Path $stage 'SETUP.md')
+Copy-Item -LiteralPath (Join-Path $coreRoot 'docs/winusb-setup.md') -Destination (Join-Path $stage 'WINUSB-SETUP.md')
+Copy-Item -LiteralPath (Join-Path $coreRoot 'README.md') -Destination (Join-Path $stage 'README.md')
 Copy-Item -LiteralPath (Join-Path $fusionRoot 'RELEASE.md') -Destination (Join-Path $stage 'FUSION-SETUP.md')
+Copy-Item -LiteralPath (Join-Path $coreRoot 'LICENSE') -Destination (Join-Path $stage 'LICENSE-CORE.txt')
+Copy-Item -LiteralPath (Join-Path $fusionRoot 'LICENSE') -Destination (Join-Path $stage 'LICENSE-FUSION.txt')
+Copy-Item -LiteralPath (Join-Path $fusionRoot 'FUSION-EXCEPTION.md') -Destination (Join-Path $stage 'FUSION-EXCEPTION.md')
 
 $buildInfo = [ordered]@{
     version = $Version

@@ -3,5 +3,9 @@
 .venv/
 artifacts/
 local-data/
+**/captures/raw/
+**/vendor-assets/
+*.xml
+!tests/**/fixtures/*.xml
 *.log
 

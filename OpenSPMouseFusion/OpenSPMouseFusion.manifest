@@ -1,0 +1,11 @@
+{
+  "autodeskProduct": "Fusion",
+  "type": "addin",
+  "id": "",
+  "author": "OpenSPMouse contributors",
+  "description": { "": "Private SpacePilot Pro navigation adapter for OpenSPMouse" },
+  "version": "0.1.0",
+  "runOnStartup": true,
+  "supportedOS": "windows",
+  "editEnabled": false
+}

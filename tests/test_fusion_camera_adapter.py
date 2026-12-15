@@ -1,0 +1,115 @@
+# SPDX-License-Identifier: GPL-3.0-only WITH OpenSPMouse-Fusion-exception
+"""Check camera assignment ordering against the documented Fusion API behavior."""
+
+import copy
+import importlib.util
+import pathlib
+import sys
+import types
+import unittest
+from unittest.mock import patch
+
+
+def point(x, y, z):
+    return types.SimpleNamespace(x=x, y=y, z=z)
+
+
+class FakeCamera:
+    def __init__(self, camera_type):
+        self.cameraType = camera_type
+        self._orientation = 3  # FrontViewOrientation
+        self.eye = point(0.0, -10.0, 0.0)
+        self.target = point(0.0, 0.0, 0.0)
+        self.upVector = point(0.0, 0.0, 1.0)
+        self.extents = (20.0, 10.0)
+        self.isFitView = False
+        self.isSmoothTransition = False
+
+    @property
+    def viewOrientation(self):
+        return self._orientation
+
+    @viewOrientation.setter
+    def viewOrientation(self, value):
+        self._orientation = value
+        # The documented setter resets camera values except cameraType.
+        self.eye = point(0.0, -10.0, 0.0)
+        self.target = point(0.0, 0.0, 0.0)
+        self.upVector = point(0.0, 0.0, 1.0)
+        self.extents = (10.0, 10.0)
+
+    def getExtents(self):
+        return True, *self.extents
+
+    def setExtents(self, width, height):
+        self.extents = (width, height)
+        return True
+
+
+class FakeViewport:
+    def __init__(self, camera):
+        self._camera = camera
+
+    @property
+    def camera(self):
+        return copy.deepcopy(self._camera)
+
+    @camera.setter
+    def camera(self, value):
+        self._camera = copy.deepcopy(value)
+
+    def refresh(self):
+        if self._camera.viewOrientation == 3:
+            self._camera.eye = point(0.0, -10.0, 0.0)
+
+
+def load_adapter():
+    core = types.ModuleType("adsk.core")
+    core.CustomEventHandler = object
+    core.Point3D = types.SimpleNamespace(create=point)
+    core.Vector3D = types.SimpleNamespace(create=point)
+    core.CameraTypes = types.SimpleNamespace(OrthographicCameraType=0)
+    core.ViewOrientations = types.SimpleNamespace(ArbitraryViewOrientation=0)
+    core.Application = types.SimpleNamespace(log=lambda _: None)
+    adsk = types.ModuleType("adsk")
+    adsk.core = core
+    source = (pathlib.Path(__file__).resolve().parents[1] /
+              "OpenSPMouseFusion" / "OpenSPMouseFusion.py")
+    spec = importlib.util.spec_from_file_location("openspmouse_fusion_test", source)
+    module = importlib.util.module_from_spec(spec)
+    with patch.dict(sys.modules, {"adsk": adsk, "adsk.core": core}):
+        spec.loader.exec_module(module)
+    return module
+
+
+class CameraAdapterTests(unittest.TestCase):
+    def test_rotation_accumulates_after_standard_front_view(self):
+        adapter = load_adapter()
+        viewport = FakeViewport(FakeCamera(camera_type=1))
+        adapter._app = types.SimpleNamespace(activeViewport=viewport, log=lambda _: None)
+        axes = (0.0, 0.0, 0.0, 0.7, 0.0, 0.0)
+
+        adapter._apply_motion(axes)
+        first_height = viewport.camera.eye.z
+        adapter._last_frame_at = None  # Give the second frame the same elapsed time.
+        adapter._apply_motion(axes)
+
+        self.assertGreater(first_height, 0.0)
+        self.assertGreater(viewport.camera.eye.z, first_height)
+        self.assertEqual(viewport.camera.viewOrientation, 0)
+
+    def test_orthographic_zoom_scales_preserved_extents(self):
+        adapter = load_adapter()
+        viewport = FakeViewport(FakeCamera(camera_type=0))
+        adapter._app = types.SimpleNamespace(activeViewport=viewport, log=lambda _: None)
+
+        adapter._apply_motion((0.0, 1.0, 0.0, 0.0, 0.0, 0.0))
+
+        width, height = viewport.camera.extents
+        self.assertLess(width, 20.0)
+        self.assertAlmostEqual(width / height, 2.0)
+        self.assertEqual(viewport.camera.viewOrientation, 0)
+
+
+if __name__ == "__main__":
+    unittest.main()
