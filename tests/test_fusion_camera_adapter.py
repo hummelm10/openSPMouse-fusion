@@ -291,6 +291,103 @@ class CameraAdapterTests(unittest.TestCase):
         self.assertFalse(adapter._apply_tool("extrude"))
         definitions.itemById.assert_called_once_with("Extrude")
 
+    def test_command_results_report_started_unavailable_and_error(self):
+        adapter = load_adapter()
+        ui = types.SimpleNamespace(
+            activeWorkspace=types.SimpleNamespace(id="FusionSolidEnvironment"),
+            commandDefinitions=types.SimpleNamespace(itemById=lambda _command_id:
+                types.SimpleNamespace(execute=lambda: True)))
+        adapter._app = types.SimpleNamespace(
+            activeViewport=FakeViewport(FakeCamera(camera_type=0)),
+            userInterface=ui)
+        handler = adapter._MotionHandler()
+
+        for command in (
+                {"t": "tool", "name": "extrude", "id": 11},
+                {"t": "tool", "name": "unknown", "id": 12},
+                {"t": "view", "name": "top", "id": 13}):
+            handler.notify(types.SimpleNamespace(additionalInfo=json.dumps(command)))
+        adapter._app.activeViewport = None
+        handler.notify(types.SimpleNamespace(additionalInfo=json.dumps(
+            {"t": "view", "name": "top", "id": 14})))
+        with patch.object(adapter, "_apply_view", side_effect=RuntimeError("camera failed")):
+            handler.notify(types.SimpleNamespace(additionalInfo=json.dumps(
+                {"t": "view", "name": "top", "id": 15})))
+
+        results = [adapter._command_results.get_nowait() for _ in range(5)]
+        self.assertEqual(results, [
+            {"t": "command_result", "id": 11, "ok": True, "reason": "started"},
+            {"t": "command_result", "id": 12, "ok": False, "reason": "unavailable"},
+            {"t": "command_result", "id": 13, "ok": True, "reason": "started"},
+            {"t": "command_result", "id": 14, "ok": False, "reason": "unavailable"},
+            {"t": "command_result", "id": 15, "ok": False, "reason": "error"},
+        ])
+
+    def test_legacy_and_invalid_command_ids_do_not_produce_results(self):
+        adapter = load_adapter()
+        adapter._app = types.SimpleNamespace(userInterface=types.SimpleNamespace(
+            activeWorkspace=types.SimpleNamespace(id="FusionSolidEnvironment"),
+            commandDefinitions=types.SimpleNamespace(itemById=lambda _command_id:
+                types.SimpleNamespace(execute=lambda: True))))
+        handler = adapter._MotionHandler()
+
+        for command_id in (None, True, 0, -1, 2**63, "123"):
+            message = {"t": "tool", "name": "extrude"}
+            if command_id is not None:
+                message["id"] = command_id
+            handler.notify(types.SimpleNamespace(additionalInfo=json.dumps(message)))
+
+        self.assertTrue(adapter._command_results.empty())
+
+    def test_socket_worker_sends_only_current_session_command_result(self):
+        adapter = load_adapter()
+        adapter._stop = StopAfterWaits(1)
+        adapter._command_results.put({"t": "command_result", "id": 99,
+                                      "ok": True, "reason": "started"})
+        handler = adapter._MotionHandler()
+        adapter._app = types.SimpleNamespace(
+            activeEditObject=None,
+            userInterface=types.SimpleNamespace(
+                activeWorkspace=types.SimpleNamespace(id="FusionSolidEnvironment"),
+                activeToolbarTab=types.SimpleNamespace(id="SolidTab"),
+                commandDefinitions=types.SimpleNamespace(itemById=lambda _command_id:
+                    types.SimpleNamespace(execute=lambda: True))),
+            fireCustomEvent=lambda _event_id, payload: handler.notify(
+                types.SimpleNamespace(additionalInfo=payload)))
+
+        class Connection:
+            def __init__(self):
+                self.sent = []
+                self.reads = 0
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return None
+
+            def settimeout(self, _seconds):
+                pass
+
+            def sendall(self, payload):
+                self.sent.append(payload)
+
+            def recv(self, _size):
+                self.reads += 1
+                if self.reads == 1:
+                    return b'{"t":"tool","name":"extrude","id":7}\n'
+                if self.reads == 2:
+                    raise adapter.socket.timeout()
+                return b""
+
+        connection = Connection()
+        with patch.object(adapter.socket, "create_connection", return_value=connection):
+            adapter._connection_loop()
+
+        self.assertIn(b'{"t":"command_result","id":7,"ok":true,"reason":"started"}\n',
+                      connection.sent)
+        self.assertFalse(any(b'"id":99' in packet for packet in connection.sent))
+
     def test_connection_routes_symbolic_tool_once_to_main_thread_handler(self):
         adapter = load_adapter()
         adapter._stop = StopAfterWaits(1)

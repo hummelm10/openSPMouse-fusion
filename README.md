@@ -24,3 +24,5 @@ If the old 3DxWare integration is still active, disable or stop it before valida
 
 The adapter accepts `fit`, `home`, `front`, `back`, `left`, `right`, `top`, `bottom`, `iso`, `roll90` (clockwise), and `roll90-ccw` (counterclockwise) view commands. It also accepts named `tool:<slug>` actions from its fixed allowlist of Fusion toolbar commands. The desktop app's action picker shows friendly tool names, so profile editing does not require native command IDs. The active Design tab or Sketch edit changes the LCD function page; the base view buttons keep their camera actions. Axis direction and speed can be adjusted in the OpenSPMouse profile.
 
+For matching desktop builds, each numbered tool or view request carries an ID. The add-in returns whether Fusion accepted the native command, whether it was unavailable in the current workspace or selection, or whether an exception occurred. This confirms command initiation, not completion of a modeling operation; the visible Fusion tool and resulting design remain the final check.
+

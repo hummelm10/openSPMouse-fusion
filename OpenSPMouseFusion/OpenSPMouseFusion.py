@@ -148,6 +148,7 @@ _refresh_pending = False
 _last_context = None
 _last_context_sample_at = None
 _context_updates = queue.SimpleQueue()
+_command_results = queue.SimpleQueue()
 
 
 def _current_context():
@@ -255,7 +256,7 @@ def _apply_view(name):
     global _last_applied_pose
     viewport = _app.activeViewport
     if viewport is None:
-        return
+        return False
     camera = viewport.camera
     if name in ("roll90", "roll90-ccw"):
         eye = (camera.eye.x, camera.eye.y, camera.eye.z)
@@ -290,7 +291,7 @@ def _apply_view(name):
         camera.isSmoothTransition = True
         viewport.camera = camera
         _last_applied_pose = None
-        return
+        return True
     if name != "fit":
         # Build the standard views directly from the ViewCube frame. Setting
         # viewOrientation resets Fusion's pose and can make the first part of an
@@ -312,6 +313,7 @@ def _apply_view(name):
     camera.isSmoothTransition = True
     viewport.camera = camera
     _last_applied_pose = None
+    return True
 
 
 def _apply_tool(slug):
@@ -334,10 +336,23 @@ def _apply_tool(slug):
         return False
 
 
+def _queue_command_result(message, ok, reason):
+    # A result may only identify a command from this connection. Reject bool,
+    # which is an int subclass in Python, and IDs outside a signed 64-bit range.
+    command_id = message.get("id")
+    if (isinstance(command_id, bool) or not isinstance(command_id, int) or
+            not 0 < command_id <= 2**63 - 1):
+        return
+    _command_results.put({"t": "command_result", "id": command_id,
+                          "ok": bool(ok), "reason": reason})
+
+
 class _MotionHandler(adsk.core.CustomEventHandler):
     def notify(self, args):
         global _pending, _last_frame_at, _last_applied_pose
         global _refresh_pending, _last_refresh_at
+        message = None
+        command_result = None
         try:
             message = json.loads(args.additionalInfo)
             kind = message.get("t")
@@ -355,14 +370,21 @@ class _MotionHandler(adsk.core.CustomEventHandler):
                 _last_frame_at = None
                 _last_applied_pose = None
             elif kind == "view":
-                _apply_view(str(message.get("name", "")))
+                started = _apply_view(str(message.get("name", "")))
+                command_result = (started, "started" if started else "unavailable")
             elif kind == "tool":
-                _apply_tool(str(message.get("name", "")))
+                started = _apply_tool(str(message.get("name", "")))
+                command_result = (started, "started" if started else "unavailable")
             if _socket is not None and kind in ("motion", "rest", "view", "tool", "context_probe"):
                 _sample_context()
         except Exception:
+            if (command_result is None and isinstance(message, dict) and
+                    message.get("t") in ("view", "tool")):
+                command_result = (False, "error")
             adsk.core.Application.log("OpenSPMouse Fusion event error:\n" + traceback.format_exc())
         finally:
+            if command_result is not None:
+                _queue_command_result(message, *command_result)
             with _pending_lock:
                 _pending = False
 
@@ -405,6 +427,8 @@ def _connection_loop():
                 connection.settimeout(0.005)
                 while not _context_updates.empty():
                     _context_updates.get_nowait()
+                while not _command_results.empty():
+                    _command_results.get_nowait()
                 _last_context = None
                 _last_context_sample_at = None
                 connection.sendall(b'{"t":"hello","app":"openspmouse-fusion"}\n')
@@ -460,6 +484,10 @@ def _connection_loop():
                         value = _context_updates.get_nowait()
                         connection.sendall((json.dumps({"t": "context", "value": value},
                                                        separators=(",", ":")) + "\n").encode("utf-8"))
+                    while not _command_results.empty():
+                        result = _command_results.get_nowait()
+                        connection.sendall((json.dumps(result, separators=(",", ":")) +
+                                            "\n").encode("utf-8"))
         except (OSError, ValueError):
             pass
         finally:
