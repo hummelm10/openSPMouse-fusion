@@ -28,10 +28,16 @@ _MOTION_HZ = 60.0
 _REFRESH_HZ = 30.0
 _CONTEXT_HZ = 4.0
 _DESIGN_WORKSPACE_ID = "FusionSolidEnvironment"
+_FORM_WORKSPACE_ID = "TSplineEnvironment"
+_FORM_TAB_ID = "FormTab"
+_FORM_TOOL_SLUGS = frozenset({
+    "form-box", "form-plane", "form-cylinder", "edit-form", "form-insert-edge",
+    "form-sphere", "form-torus", "form-quadball", "form-pipe", "form-face",
+})
 # IDs observed through Fusion's public toolbar API. Keep these as IDs rather
 # than displayed tab names, which are localized and can change with layout.
 _DESIGN_TAB_IDS = frozenset({
-    "SolidTab", "SurfaceTab", "ParaMeshOuterTab", "FormTab",
+    "SolidTab", "SurfaceTab", "ParaMeshOuterTab",
     "SheetMetalTab", "PlasticTab", "AssemblyTab", "ManageTab",
     "ToolsTab", "PCBTab", "Package3DTab", "BasefeatureSolidTab",
     "BasefeatureSurfaceTab", "SketchTab", "EditSnapshotTab",
@@ -169,10 +175,14 @@ def _current_context():
         return "fusion.design"
     try:
         workspace = ui.activeWorkspace
-        if workspace is None or workspace.id != _DESIGN_WORKSPACE_ID:
+        if workspace is None:
             return "fusion.design"
         tab = ui.activeToolbarTab
         tab_id = tab.id if tab is not None else None
+        if workspace.id == _FORM_WORKSPACE_ID:
+            return "fusion.tab.formtab" if tab_id == _FORM_TAB_ID else "fusion.design"
+        if workspace.id != _DESIGN_WORKSPACE_ID:
+            return "fusion.design"
     except (AttributeError, RuntimeError):
         # Older Fusion builds or transient workspace switches can have no tab.
         return "fusion.design"
@@ -418,7 +428,13 @@ def _apply_tool(slug):
         return False
     try:
         workspace = ui.activeWorkspace
-        if workspace is None or workspace.id != _DESIGN_WORKSPACE_ID:
+        if workspace is None:
+            return False
+        if workspace.id == _FORM_WORKSPACE_ID:
+            tab = ui.activeToolbarTab
+            if tab is None or tab.id != _FORM_TAB_ID or slug not in _FORM_TOOL_SLUGS:
+                return False
+        elif workspace.id != _DESIGN_WORKSPACE_ID:
             return False
         definition = ui.commandDefinitions.itemById(command_id)
         return bool(definition.execute()) if definition is not None else False

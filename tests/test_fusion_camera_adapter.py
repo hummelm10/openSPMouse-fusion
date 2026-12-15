@@ -280,6 +280,27 @@ class CameraAdapterTests(unittest.TestCase):
         ui.activeToolbarTab = types.SimpleNamespace(id="SolidTab")
         self.assertEqual(adapter._current_context(), "fusion.design")
 
+    def test_form_context_requires_observed_workspace_and_tab(self):
+        adapter = load_adapter()
+        ui = types.SimpleNamespace(
+            activeWorkspace=types.SimpleNamespace(id="FusionSolidEnvironment"),
+            activeToolbarTab=types.SimpleNamespace(id="FormTab"))
+        adapter._app = types.SimpleNamespace(activeEditObject=None, userInterface=ui)
+
+        self.assertEqual(adapter._current_context(), "fusion.design")
+        ui.activeWorkspace.id = "TSplineEnvironment"
+        self.assertEqual(adapter._current_context(), "fusion.tab.formtab")
+        ui.activeToolbarTab = None
+        self.assertEqual(adapter._current_context(), "fusion.design")
+        ui.activeToolbarTab = types.SimpleNamespace(id="ToolsTab")
+        self.assertEqual(adapter._current_context(), "fusion.design")
+        ui.activeToolbarTab.id = "FormTab"
+        ui.activeWorkspace.id = "FusionRenderEnvironment"
+        self.assertEqual(adapter._current_context(), "fusion.design")
+        adapter._app.activeEditObject = types.SimpleNamespace(
+            objectType="adsk::fusion::Sketch")
+        self.assertEqual(adapter._current_context(), "fusion.sketch")
+
     def test_editing_sketch_overrides_toolbar_tab(self):
         adapter = load_adapter()
         adapter._app = types.SimpleNamespace(
@@ -353,6 +374,34 @@ class CameraAdapterTests(unittest.TestCase):
         ui.activeWorkspace.id = "FusionSolidEnvironment"
         self.assertFalse(adapter._apply_tool("extrude"))
         definitions.itemById.assert_called_once_with("Extrude")
+
+    def test_form_tool_dispatch_allows_only_stock_form_slugs_in_form_tab(self):
+        adapter = load_adapter()
+        requested = []
+
+        def definition_for(command_id):
+            requested.append(command_id)
+            return types.SimpleNamespace(execute=lambda: True)
+
+        ui = types.SimpleNamespace(
+            activeWorkspace=types.SimpleNamespace(id="TSplineEnvironment"),
+            activeToolbarTab=types.SimpleNamespace(id="FormTab"),
+            commandDefinitions=types.SimpleNamespace(itemById=definition_for))
+        adapter._app = types.SimpleNamespace(userInterface=ui)
+
+        self.assertEqual(len(adapter._FORM_TOOL_SLUGS), 10)
+        for slug in adapter._FORM_TOOL_SLUGS:
+            with self.subTest(slug=slug):
+                self.assertTrue(adapter._apply_tool(slug))
+                self.assertEqual(requested[-1], adapter._TOOL_COMMAND_IDS[slug])
+        before = len(requested)
+        self.assertFalse(adapter._apply_tool("extrude"))
+        ui.activeToolbarTab.id = "ToolsTab"
+        self.assertFalse(adapter._apply_tool("form-box"))
+        ui.activeWorkspace.id = "FusionRenderEnvironment"
+        ui.activeToolbarTab.id = "FormTab"
+        self.assertFalse(adapter._apply_tool("form-box"))
+        self.assertEqual(len(requested), before)
 
     def test_command_results_report_started_unavailable_and_error(self):
         adapter = load_adapter()
