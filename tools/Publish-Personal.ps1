@@ -57,6 +57,7 @@ $addinOutput = Join-Path $stage 'FusionAddIn'
 New-Item -ItemType Directory -Path $addinOutput -Force | Out-Null
 Copy-Item -LiteralPath $addinSource -Destination $addinOutput -Recurse
 Copy-Item -LiteralPath (Join-Path $coreRoot 'docs/setup.md') -Destination (Join-Path $stage 'SETUP.md')
+Copy-Item -LiteralPath (Join-Path $fusionRoot 'RELEASE.md') -Destination (Join-Path $stage 'FUSION-SETUP.md')
 
 $buildInfo = [ordered]@{
     version = $Version
