@@ -26,8 +26,14 @@ After both repositories are committed and pushed, build a single private EXE wit
 .\tools\Build-PersonalInstaller.ps1 -Version 0.1.0
 ```
 
+After validating the installer, publish the ZIP, EXE, and SHA-256 manifest together as a tagged prerelease **only in this private repository**:
+
+```powershell
+.\tools\Build-PersonalInstaller.ps1 -Version 0.1.0 -Publish
+```
+
 This calls the archive builder above, which refuses dirty or unpushed commits and confirms the Fusion repository is private. The installer includes the app, its .NET runtime, and only the tracked Fusion add-in files. It places the add-in in the existing Autodesk Fusion API add-in folder, or the modern default if neither known folder exists. A custom Fusion API folder still requires selecting the add-in in Fusion's dialog. The add-in remains set to manual startup. The installer and its SHA-256 sidecar manifest are written under ignored `artifacts/installer/` in this private repository; do not move them into the core repository.
 
 The personal installer already contains the core desktop app; installing the separate core-only installer is unnecessary for this build.
 
-The combined installer still uses the guided `MI_00` WinUSB step. It cannot offer a fully automatic LCD driver setup until the core project has a Microsoft-trusted, interface-specific driver package. See the core installer plan for that gate.
+The combined installer still uses the guided `MI_00` WinUSB step. It cannot offer a fully automatic LCD driver setup until the core project has a retail-appropriate signed, interface-specific driver package. See the core installer plan for that gate.
