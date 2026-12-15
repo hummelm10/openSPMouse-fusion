@@ -83,6 +83,29 @@ def load_adapter():
 
 
 class CameraAdapterTests(unittest.TestCase):
+    def test_falsey_fire_result_does_not_repeat_one_shot_view(self):
+        for result in (None, False):
+            with self.subTest(result=result):
+                adapter = load_adapter()
+                observed = []
+                adapter._apply_view = observed.append
+                handler = adapter._MotionHandler()
+
+                def fire(_event_id, payload):
+                    handler.notify(types.SimpleNamespace(additionalInfo=payload))
+                    return result
+
+                adapter._app = types.SimpleNamespace(fireCustomEvent=fire)
+                view_queue = [{"t": "view", "name": "front"}]
+                if adapter._queue_event(view_queue[0]):
+                    view_queue.pop(0)
+                if view_queue:
+                    adapter._queue_event(view_queue[0])
+
+                self.assertEqual(observed, ["front"])
+                self.assertEqual(view_queue, [])
+                self.assertFalse(adapter._pending)
+
     def test_rotation_accumulates_after_standard_front_view(self):
         adapter = load_adapter()
         viewport = FakeViewport(FakeCamera(camera_type=1))

@@ -146,8 +146,11 @@ def _queue_event(message):
             return False
         _pending = True
     try:
-        if _app.fireCustomEvent(_EVENT_ID, json.dumps(message, separators=(",", ":"))):
-            return True
+        # Fusion can report a falsey return even when the handler receives the
+        # event. Treat a call that did not raise as queued so one-shot commands
+        # such as view.front are removed instead of replayed every frame.
+        _app.fireCustomEvent(_EVENT_ID, json.dumps(message, separators=(",", ":")))
+        return True
     except Exception:
         pass
     with _pending_lock:
