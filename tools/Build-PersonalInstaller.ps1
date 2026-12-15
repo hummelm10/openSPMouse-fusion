@@ -3,8 +3,7 @@ param(
     [Parameter(Mandatory = $true)]
     [ValidatePattern('^[0-9]+\.[0-9]+\.[0-9]+([-.][A-Za-z0-9.]+)?$')]
     [string]$Version,
-    [string]$IsccPath,
-    [switch]$Publish
+    [string]$IsccPath
 )
 
 $ErrorActionPreference = 'Stop'
@@ -111,8 +110,11 @@ Assert-FusionOrigin
 
 $releaseManifest = [ordered]@{
     version = $Version
+    coreRepository = 'hummelm10/openSPMouse'
     coreCommit = $manifest.coreCommit
+    fusionRepository = $repoName
     fusionCommit = $manifest.fusionCommit
+    archiveSha256 = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash
     installerSha256 = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash
     privateFusionIncluded = $true
     lcdDriverIncluded = $false
@@ -121,42 +123,3 @@ $releaseManifestPath = Join-Path $artifactsRoot "installer\OpenSPMouse-$Version-
 $releaseManifest | ConvertTo-Json | Set-Content -LiteralPath $releaseManifestPath -Encoding utf8
 Write-Host "Built private personal installer: $installer"
 Write-Host "Installer manifest: $releaseManifestPath"
-
-if ($Publish) {
-    $coreRoot = (Resolve-Path (Join-Path $fusionRoot '..')).Path
-    foreach ($entry in @(
-        @{ Path = $coreRoot; Commit = $manifest.coreCommit },
-        @{ Path = $fusionRoot; Commit = $manifest.fusionCommit }
-    )) {
-        $pending = (& git -C $entry.Path status --porcelain)
-        if ($LASTEXITCODE -ne 0 -or $pending) {
-            throw "Refusing to publish: checkout is no longer clean at $($entry.Path)."
-        }
-        $head = (& git -C $entry.Path rev-parse HEAD)
-        $remote = (& git -C $entry.Path rev-parse origin/main)
-        if ($LASTEXITCODE -ne 0 -or $head.Trim() -ne $entry.Commit -or
-            $remote.Trim() -ne $entry.Commit) {
-            throw "Refusing to publish: checkout changed after packaging at $($entry.Path)."
-        }
-    }
-    Assert-PrivateRepository
-    Assert-FusionOrigin
-    $notesPath = Join-Path $artifactsRoot "installer\release-notes-$Version.txt"
-    @(
-        "OpenSPMouse personal release $Version",
-        '',
-        "Core commit: $($manifest.coreCommit)",
-        "Fusion add-in commit: $($manifest.fusionCommit)",
-        '',
-        'Private personal build with the desktop app and Autodesk Fusion add-in.',
-        'The LCD still requires the guided MI_00 WinUSB setup in LCD-setup.txt.'
-    ) | Set-Content -LiteralPath $notesPath -Encoding utf8
-    $tag = "personal-v$Version"
-    & gh release create $tag $archive $installer $releaseManifestPath --repo $repoName `
-        --title "OpenSPMouse $Version (personal)" --notes-file $notesPath `
-        --prerelease --target main
-    if ($LASTEXITCODE -ne 0) {
-        throw "Private release publication failed with exit code $LASTEXITCODE."
-    }
-    Write-Host "Published private personal release: $tag"
-}

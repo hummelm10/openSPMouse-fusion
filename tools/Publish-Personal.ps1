@@ -1,15 +1,14 @@
+[CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
     [ValidatePattern('^[0-9]+\.[0-9]+\.[0-9]+([-.][A-Za-z0-9.]+)?$')]
-    [string] $Version,
-    [switch] $Publish
+    [string] $Version
 )
 
 $ErrorActionPreference = 'Stop'
 $fusionRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $coreRoot = (Resolve-Path (Join-Path $fusionRoot '..')).Path
 $repoName = 'hummelm10/openSPMouse-fusion'
-$tag = "personal-v$Version"
 
 function Assert-CommandSuccess([string] $description) {
     if ($LASTEXITCODE -ne 0) { throw "$description failed (exit $LASTEXITCODE)." }
@@ -97,20 +96,3 @@ $buildInfo | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $stage 'build-
 $archive = Join-Path $artifactsRoot "OpenSPMouse-$Version-personal-win-x64.zip"
 Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $archive -CompressionLevel Optimal -Force
 Write-Output "Built private personal bundle: $archive"
-
-if ($Publish) {
-    $notes = Join-Path $artifactsRoot "release-notes-$Version.txt"
-    @(
-        "OpenSPMouse personal release $Version",
-        '',
-        "Core commit: $coreCommit",
-        "Fusion adapter commit: $fusionCommit",
-        '',
-        'Private personal build containing the Autodesk Fusion add-in.'
-    ) | Set-Content -LiteralPath $notes -Encoding utf8
-    $visibilityAgain = (& gh repo view $repoName --json visibility --jq '.visibility')
-    Assert-CommandSuccess 'Final GitHub visibility check'
-    if ($visibilityAgain.Trim() -ne 'PRIVATE') { throw 'Release target is no longer private.' }
-    & gh release create $tag $archive --repo $repoName --title "OpenSPMouse $Version (personal)" --notes-file $notes --prerelease --target main
-    Assert-CommandSuccess 'Private release publication'
-}
