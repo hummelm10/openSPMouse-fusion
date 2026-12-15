@@ -250,6 +250,8 @@ class CameraAdapterTests(unittest.TestCase):
 
     def test_tool_dispatch_uses_only_cataloged_command_ids(self):
         adapter = load_adapter()
+        self.assertNotIn("PIMQuickReleaseCmd", adapter._TOOL_COMMAND_IDS.values())
+        self.assertNotIn("PIMECOReleaseCmd", adapter._TOOL_COMMAND_IDS.values())
         executed = []
         requested = []
 
