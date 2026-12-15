@@ -27,6 +27,62 @@ _PORT = 39030
 _MOTION_HZ = 60.0
 _REFRESH_HZ = 30.0
 _CONTEXT_HZ = 4.0
+_DESIGN_WORKSPACE_ID = "FusionSolidEnvironment"
+# IDs observed through Fusion's public toolbar API. Keep these as IDs rather
+# than displayed tab names, which are localized and can change with layout.
+_DESIGN_TAB_IDS = frozenset({
+    "SolidTab", "SurfaceTab", "ParaMeshOuterTab", "FormTab",
+    "SheetMetalTab", "PlasticTab", "AssemblyTab", "ManageTab",
+    "ToolsTab", "PCBTab", "Package3DTab", "BasefeatureSolidTab",
+    "BasefeatureSurfaceTab", "SketchTab", "EditSnapshotTab",
+    "ParaMeshBaseFeatureTab",
+})
+# Only symbolic actions with catalog-confirmed public command IDs can be
+# started by loopback messages. Never resolve a caller-supplied command ID.
+_TOOL_COMMAND_IDS = {
+    "create-sketch": "SketchCreate",
+    "extrude": "Extrude",
+    "revolve": "Revolve",
+    "fillet": "FusionFilletEdgesCommand",
+    "hole": "FusionHoleCommand",
+    "surface-extrude": "SurfaceExtrude",
+    "surface-revolve": "SurfaceRevolve",
+    "surface-sweep": "SurfaceSweep",
+    "surface-loft": "SurfaceLoft",
+    "surface-patch": "FusionSurfacePatchCommand",
+    "insert-mesh": "ParaMeshInsertAlignCommand",
+    "mesh-repair": "ParaMeshRepairCommand",
+    "mesh-remesh": "ParaMeshRemeshCommand",
+    "mesh-reduce": "ParaMeshReduceCommand",
+    "mesh-plane-cut": "ParaMeshPlaneCutCommand",
+    "form-box": "TSplinePrimitiveBoxCommand",
+    "form-plane": "TSplinePrimitivePlaneCommand",
+    "form-cylinder": "TSplinePrimitiveCylinderCommand",
+    "edit-form": "TSplineEditCommand",
+    "form-insert-edge": "TSplineInsertEdgeCommand",
+    "sheet-flange": "FusionSheetMetalFlangeCommand",
+    "sheet-hem": "FusionSheetMetalHemFlangeCommand",
+    "sheet-loft": "FusionSheetMetalLoftCommand",
+    "sheet-fold": "SheetMetalFoldCmd",
+    "rib": "FusionRibCommand",
+    "web": "FusionWebCommand",
+    "shell": "FusionShellBodyCommand",
+    "draft": "FusionDraftCommand",
+    "insert-component": "FusionImportCommandFromToolbar",
+    "joint-origin": "JointOrigin",
+    "move": "FusionMoveCommand",
+    "align": "AlignCmd",
+    "measure": "MeasureCommand",
+    "bill-of-materials": "MaterializedBomHybridCmd",
+    "print-3d": "ThreeDprintCmdDef",
+    "manage-materials": "MaterialCommand",
+    "compute-all": "FusionComputeAllCommand",
+    "interference": "InterferenceCheckCommand",
+    "create-pcb": "PCBCreateCmd",
+    "canvas": "FusionAddCanvasCommand",
+    "package-generator": "PackageGenerator",
+    "press-pull": "FusionPressPullCommand",
+}
 _app = None
 _event = None
 _handler = None
@@ -49,9 +105,22 @@ def _current_context():
     # Fusion's active edit target is a Sketch only while editing that sketch.
     # Read this only on Fusion's main thread, never on the socket worker.
     target = _app.activeEditObject
-    return ("fusion.sketch" if target is not None and
-            target.objectType == adsk.fusion.Sketch.classType()
-            else "fusion.design")
+    if target is not None and target.objectType == adsk.fusion.Sketch.classType():
+        return "fusion.sketch"
+    ui = getattr(_app, "userInterface", None)
+    if ui is None:
+        return "fusion.design"
+    try:
+        workspace = ui.activeWorkspace
+        if workspace is None or workspace.id != _DESIGN_WORKSPACE_ID:
+            return "fusion.design"
+        tab = ui.activeToolbarTab
+        tab_id = tab.id if tab is not None else None
+    except (AttributeError, RuntimeError):
+        # Older Fusion builds or transient workspace switches can have no tab.
+        return "fusion.design"
+    return ("fusion.tab." + tab_id.lower()
+            if tab_id in _DESIGN_TAB_IDS else "fusion.design")
 
 
 def _sample_context():
@@ -162,6 +231,26 @@ def _apply_view(name):
     _last_applied_pose = None
 
 
+def _apply_tool(slug):
+    """Start an allowlisted native Fusion command on Fusion's main thread."""
+    command_id = _TOOL_COMMAND_IDS.get(slug)
+    if command_id is None:
+        return False
+    ui = getattr(_app, "userInterface", None)
+    if ui is None:
+        return False
+    try:
+        workspace = ui.activeWorkspace
+        if workspace is None or workspace.id != _DESIGN_WORKSPACE_ID:
+            return False
+        definition = ui.commandDefinitions.itemById(command_id)
+        return bool(definition.execute()) if definition is not None else False
+    except (AttributeError, RuntimeError):
+        # A command can disappear or become unavailable as Fusion switches UI
+        # contexts. The mapped action remains editable in OpenSPMouse.
+        return False
+
+
 class _MotionHandler(adsk.core.CustomEventHandler):
     def notify(self, args):
         global _pending, _last_frame_at, _last_applied_pose
@@ -184,7 +273,9 @@ class _MotionHandler(adsk.core.CustomEventHandler):
                 _last_applied_pose = None
             elif kind == "view":
                 _apply_view(str(message.get("name", "")))
-            if _socket is not None and kind in ("motion", "rest", "view", "context_probe"):
+            elif kind == "tool":
+                _apply_tool(str(message.get("name", "")))
+            if _socket is not None and kind in ("motion", "rest", "view", "tool", "context_probe"):
                 _sample_context()
         except Exception:
             adsk.core.Application.log("OpenSPMouse Fusion event error:\n" + traceback.format_exc())
@@ -238,7 +329,7 @@ def _connection_loop():
                 buffer = b""
                 current = {"t": "rest"}
                 rest_pending = False
-                view_queue = []
+                command_queue = []
                 next_frame = time.monotonic()
                 next_context_probe = next_frame
                 while not _stop.is_set():
@@ -265,14 +356,14 @@ def _connection_loop():
                             elif message.get("t") == "rest":
                                 current = message
                                 rest_pending = True
-                            elif message.get("t") == "view":
-                                view_queue.append(message)
+                            elif message.get("t") in ("view", "tool"):
+                                command_queue.append(message)
                     except socket.timeout:
                         pass
                     now = time.monotonic()
                     if now >= next_frame:
-                        if view_queue and _queue_event(view_queue[0]):
-                            view_queue.pop(0)
+                        if command_queue and _queue_event(command_queue[0]):
+                            command_queue.pop(0)
                         elif rest_pending and _queue_event({"t": "rest"}):
                             rest_pending = False
                         elif current.get("t") == "motion":

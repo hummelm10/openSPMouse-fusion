@@ -3,11 +3,12 @@
 
 import copy
 import importlib.util
+import json
 import pathlib
 import sys
 import types
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 
 def point(x, y, z):
@@ -192,6 +193,142 @@ class CameraAdapterTests(unittest.TestCase):
             self.assertTrue(adapter._context_updates.empty())
             handler.notify(probe)
             self.assertEqual(adapter._context_updates.get_nowait(), "fusion.sketch")
+
+    def test_design_toolbar_context_tracks_each_cataloged_tab(self):
+        adapter = load_adapter()
+        ui = types.SimpleNamespace(
+            activeWorkspace=types.SimpleNamespace(id="FusionSolidEnvironment"),
+            activeToolbarTab=None)
+        adapter._app = types.SimpleNamespace(activeEditObject=None, userInterface=ui)
+
+        for tab_id in adapter._DESIGN_TAB_IDS:
+            with self.subTest(tab_id=tab_id):
+                ui.activeToolbarTab = types.SimpleNamespace(id=tab_id)
+                self.assertEqual(adapter._current_context(),
+                                 "fusion.tab." + tab_id.lower())
+
+        ui.activeToolbarTab = None
+        self.assertEqual(adapter._current_context(), "fusion.design")
+        ui.activeToolbarTab = types.SimpleNamespace(id="UnknownFutureTab")
+        self.assertEqual(adapter._current_context(), "fusion.design")
+        ui.activeWorkspace = types.SimpleNamespace(id="FusionRenderEnvironment")
+        ui.activeToolbarTab = types.SimpleNamespace(id="SolidTab")
+        self.assertEqual(adapter._current_context(), "fusion.design")
+
+    def test_editing_sketch_overrides_toolbar_tab(self):
+        adapter = load_adapter()
+        adapter._app = types.SimpleNamespace(
+            activeEditObject=types.SimpleNamespace(objectType="adsk::fusion::Sketch"),
+            userInterface=types.SimpleNamespace(
+                activeWorkspace=types.SimpleNamespace(id="FusionSolidEnvironment"),
+                activeToolbarTab=types.SimpleNamespace(id="SolidTab")))
+
+        self.assertEqual(adapter._current_context(), "fusion.sketch")
+
+    def test_toolbar_context_change_is_emitted_once(self):
+        adapter = load_adapter()
+        adapter._socket = object()
+        ui = types.SimpleNamespace(
+            activeWorkspace=types.SimpleNamespace(id="FusionSolidEnvironment"),
+            activeToolbarTab=types.SimpleNamespace(id="SolidTab"))
+        adapter._app = types.SimpleNamespace(activeEditObject=None, userInterface=ui)
+        handler = adapter._MotionHandler()
+        probe = types.SimpleNamespace(additionalInfo='{"t":"context_probe"}')
+
+        with patch.object(adapter.time, "monotonic", side_effect=[0.0, 0.3, 0.6]):
+            handler.notify(probe)
+            self.assertEqual(adapter._context_updates.get_nowait(),
+                             "fusion.tab.solidtab")
+            handler.notify(probe)
+            self.assertTrue(adapter._context_updates.empty())
+            ui.activeToolbarTab = types.SimpleNamespace(id="SurfaceTab")
+            handler.notify(probe)
+            self.assertEqual(adapter._context_updates.get_nowait(),
+                             "fusion.tab.surfacetab")
+
+    def test_tool_dispatch_uses_only_cataloged_command_ids(self):
+        adapter = load_adapter()
+        executed = []
+        requested = []
+
+        def definition_for(command_id):
+            requested.append(command_id)
+            return types.SimpleNamespace(execute=lambda: executed.append(command_id) or True)
+
+        ui = types.SimpleNamespace(
+            activeWorkspace=types.SimpleNamespace(id="FusionSolidEnvironment"),
+            commandDefinitions=types.SimpleNamespace(itemById=definition_for))
+        adapter._app = types.SimpleNamespace(userInterface=ui)
+        handler = adapter._MotionHandler()
+
+        for slug, command_id in adapter._TOOL_COMMAND_IDS.items():
+            with self.subTest(slug=slug):
+                handler.notify(types.SimpleNamespace(additionalInfo=json.dumps(
+                    {"t": "tool", "name": slug})))
+                self.assertEqual(requested[-1], command_id)
+                self.assertEqual(executed[-1], command_id)
+
+        before = len(requested)
+        self.assertFalse(adapter._apply_tool("FusionDeleteAllCommand"))
+        self.assertEqual(len(requested), before)
+
+    def test_tool_dispatch_is_inert_outside_design_and_when_command_missing(self):
+        adapter = load_adapter()
+        definitions = Mock()
+        definitions.itemById.return_value = None
+        ui = types.SimpleNamespace(
+            activeWorkspace=types.SimpleNamespace(id="FusionRenderEnvironment"),
+            commandDefinitions=definitions)
+        adapter._app = types.SimpleNamespace(userInterface=ui)
+
+        self.assertFalse(adapter._apply_tool("extrude"))
+        definitions.itemById.assert_not_called()
+        ui.activeWorkspace.id = "FusionSolidEnvironment"
+        self.assertFalse(adapter._apply_tool("extrude"))
+        definitions.itemById.assert_called_once_with("Extrude")
+
+    def test_connection_routes_symbolic_tool_once_to_main_thread_handler(self):
+        adapter = load_adapter()
+        adapter._stop = StopAfterWaits(1)
+        executed = []
+        ui = types.SimpleNamespace(
+            activeWorkspace=types.SimpleNamespace(id="FusionSolidEnvironment"),
+            activeToolbarTab=types.SimpleNamespace(id="SolidTab"),
+            commandDefinitions=types.SimpleNamespace(itemById=lambda command_id:
+                types.SimpleNamespace(execute=lambda: executed.append(command_id) or True)))
+        handler = adapter._MotionHandler()
+        adapter._app = types.SimpleNamespace(
+            activeEditObject=None,
+            userInterface=ui,
+            fireCustomEvent=lambda _event_id, payload: handler.notify(
+                types.SimpleNamespace(additionalInfo=payload)))
+
+        class Connection:
+            def __init__(self):
+                self.reads = 0
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return None
+
+            def settimeout(self, _seconds):
+                pass
+
+            def sendall(self, _payload):
+                pass
+
+            def recv(self, _size):
+                self.reads += 1
+                if self.reads == 1:
+                    return b'{"t":"tool","name":"extrude"}\n'
+                return b""
+
+        with patch.object(adapter.socket, "create_connection", return_value=Connection()):
+            adapter._connection_loop()
+
+        self.assertEqual(executed, ["Extrude"])
 
     def test_failed_idle_reconnects_do_not_fire_rest_events(self):
         adapter = load_adapter()
