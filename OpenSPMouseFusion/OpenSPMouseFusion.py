@@ -139,20 +139,21 @@ def _apply_view(name):
     if viewport is None:
         return
     camera = viewport.camera
-    if name in ("fit", "home"):
-        camera.isFitView = True
-    else:
-        orientations = {
-            "front": "FrontViewOrientation", "back": "BackViewOrientation",
-            "left": "LeftViewOrientation", "right": "RightViewOrientation",
-            "top": "TopViewOrientation", "bottom": "BottomViewOrientation",
-            "iso": "IsoTopRightViewOrientation"
-        }
+    orientations = {
+        "front": "FrontViewOrientation", "back": "BackViewOrientation",
+        "left": "LeftViewOrientation", "right": "RightViewOrientation",
+        "top": "TopViewOrientation", "bottom": "BottomViewOrientation",
+        "iso": "IsoTopRightViewOrientation", "home": "IsoTopRightViewOrientation"
+    }
+    if name != "fit":
         value = orientations.get(name)
         if value is None:
             return
         camera.viewOrientation = getattr(adsk.core.ViewOrientations, value)
-    camera.isSmoothTransition = False
+    # Apply orientation first: Fusion resets the camera pose when it changes.
+    # A standard view then frames the model; Fit keeps the current orientation.
+    camera.isFitView = True
+    camera.isSmoothTransition = True
     viewport.camera = camera
     viewport.refresh()
     _last_applied_pose = None

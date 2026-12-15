@@ -83,7 +83,8 @@ def load_adapter():
     core.Vector3D = types.SimpleNamespace(create=point)
     core.CameraTypes = types.SimpleNamespace(OrthographicCameraType=0)
     core.ViewOrientations = types.SimpleNamespace(
-        ArbitraryViewOrientation=0, FrontViewOrientation=3)
+        ArbitraryViewOrientation=0, FrontViewOrientation=3,
+        TopViewOrientation=4, IsoTopRightViewOrientation=8)
     core.Application = types.SimpleNamespace(log=lambda _: None)
     fusion = types.ModuleType("adsk.fusion")
     fusion.Sketch = types.SimpleNamespace(classType=lambda: "adsk::fusion::Sketch")
@@ -292,7 +293,24 @@ class CameraAdapterTests(unittest.TestCase):
 
         self.assertEqual(viewport.camera.viewOrientation, 3)
         self.assertEqual(viewport.camera.eye.z, 0.0)
+        self.assertTrue(viewport.camera.isFitView)
+        self.assertTrue(viewport.camera.isSmoothTransition)
         self.assertEqual(viewport.refresh_count, 1)
+
+    def test_fit_preserves_orientation_and_home_uses_fitted_iso(self):
+        adapter = load_adapter()
+        viewport = FakeViewport(FakeCamera(camera_type=0))
+        adapter._app = types.SimpleNamespace(activeViewport=viewport)
+
+        adapter._apply_view("fit")
+        self.assertEqual(viewport.camera.viewOrientation, 3)
+        self.assertTrue(viewport.camera.isFitView)
+        self.assertTrue(viewport.camera.isSmoothTransition)
+
+        adapter._apply_view("home")
+        self.assertEqual(viewport.camera.viewOrientation, 8)
+        self.assertTrue(viewport.camera.isFitView)
+        self.assertTrue(viewport.camera.isSmoothTransition)
 
     def test_orthographic_zoom_scales_preserved_extents(self):
         adapter = load_adapter()
