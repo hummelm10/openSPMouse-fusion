@@ -4,6 +4,7 @@
 import importlib
 import json
 import os
+import queue
 import socket
 import sys
 import threading
@@ -11,6 +12,7 @@ import time
 import traceback
 
 import adsk.core
+import adsk.fusion
 
 sys.path.insert(0, os.path.dirname(__file__))
 import camera_math
@@ -24,6 +26,7 @@ _HOST = "127.0.0.1"
 _PORT = 39030
 _MOTION_HZ = 60.0
 _REFRESH_HZ = 30.0
+_CONTEXT_HZ = 4.0
 _app = None
 _event = None
 _handler = None
@@ -37,6 +40,31 @@ _last_applied_pose = None
 _camera_override_logged = False
 _last_refresh_at = None
 _refresh_pending = False
+_last_context = None
+_last_context_sample_at = None
+_context_updates = queue.SimpleQueue()
+
+
+def _current_context():
+    # Fusion's active edit target is a Sketch only while editing that sketch.
+    # Read this only on Fusion's main thread, never on the socket worker.
+    target = _app.activeEditObject
+    return ("fusion.sketch" if target is not None and
+            target.objectType == adsk.fusion.Sketch.classType()
+            else "fusion.design")
+
+
+def _sample_context():
+    global _last_context, _last_context_sample_at
+    now = time.monotonic()
+    if (_last_context is not None and _last_context_sample_at is not None and
+            now - _last_context_sample_at < 1.0 / _CONTEXT_HZ):
+        return
+    _last_context_sample_at = now
+    value = _current_context()
+    if value != _last_context:
+        _last_context = value
+        _context_updates.put(value)
 
 
 def _pose_to_tuples(camera):
@@ -152,6 +180,8 @@ class _MotionHandler(adsk.core.CustomEventHandler):
                 _last_applied_pose = None
             elif kind == "view":
                 _apply_view(str(message.get("name", "")))
+            if _socket is not None and kind in ("motion", "rest", "view", "context_probe"):
+                _sample_context()
         except Exception:
             adsk.core.Application.log("OpenSPMouse Fusion event error:\n" + traceback.format_exc())
         finally:
@@ -188,13 +218,17 @@ def _queue_rest_when_ready():
 
 
 def _connection_loop():
-    global _socket
+    global _socket, _last_context, _last_context_sample_at
     while not _stop.is_set():
         had_session = False
         try:
             with socket.create_connection((_HOST, _PORT), timeout=2.0) as connection:
                 _socket = connection
                 connection.settimeout(0.005)
+                while not _context_updates.empty():
+                    _context_updates.get_nowait()
+                _last_context = None
+                _last_context_sample_at = None
                 connection.sendall(b'{"t":"hello","app":"openspmouse-fusion"}\n')
                 had_session = True
                 buffer = b""
@@ -202,6 +236,7 @@ def _connection_loop():
                 rest_pending = False
                 view_queue = []
                 next_frame = time.monotonic()
+                next_context_probe = next_frame
                 while not _stop.is_set():
                     try:
                         packet = connection.recv(4096)
@@ -238,7 +273,15 @@ def _connection_loop():
                             rest_pending = False
                         elif current.get("t") == "motion":
                             _queue_event(current)
+                        elif now >= next_context_probe:
+                            _queue_event({"t": "context_probe"})
                         next_frame = now + 1.0 / _MOTION_HZ
+                        if now >= next_context_probe:
+                            next_context_probe = now + 1.0 / _CONTEXT_HZ
+                    while not _context_updates.empty():
+                        value = _context_updates.get_nowait()
+                        connection.sendall((json.dumps({"t": "context", "value": value},
+                                                       separators=(",", ":")) + "\n").encode("utf-8"))
         except (OSError, ValueError):
             pass
         finally:

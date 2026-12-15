@@ -85,18 +85,102 @@ def load_adapter():
     core.ViewOrientations = types.SimpleNamespace(
         ArbitraryViewOrientation=0, FrontViewOrientation=3)
     core.Application = types.SimpleNamespace(log=lambda _: None)
+    fusion = types.ModuleType("adsk.fusion")
+    fusion.Sketch = types.SimpleNamespace(classType=lambda: "adsk::fusion::Sketch")
     adsk = types.ModuleType("adsk")
     adsk.core = core
+    adsk.fusion = fusion
     source = (pathlib.Path(__file__).resolve().parents[1] /
               "OpenSPMouseFusion" / "OpenSPMouseFusion.py")
     spec = importlib.util.spec_from_file_location("openspmouse_fusion_test", source)
     module = importlib.util.module_from_spec(spec)
-    with patch.dict(sys.modules, {"adsk": adsk, "adsk.core": core}):
+    with patch.dict(sys.modules, {"adsk": adsk, "adsk.core": core,
+                                  "adsk.fusion": fusion}):
         spec.loader.exec_module(module)
     return module
 
 
 class CameraAdapterTests(unittest.TestCase):
+    def test_connection_sends_initial_context_from_main_thread_probe(self):
+        adapter = load_adapter()
+        adapter._stop = StopAfterWaits(1)
+        handler = adapter._MotionHandler()
+        adapter._app = types.SimpleNamespace(
+            activeEditObject=types.SimpleNamespace(objectType="adsk::fusion::Sketch"),
+            fireCustomEvent=lambda _event_id, payload: handler.notify(
+                types.SimpleNamespace(additionalInfo=payload)))
+
+        class Connection:
+            def __init__(self):
+                self.sent = []
+                self.reads = 0
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return None
+
+            def settimeout(self, _seconds):
+                pass
+
+            def sendall(self, payload):
+                self.sent.append(payload)
+
+            def recv(self, _size):
+                self.reads += 1
+                if self.reads == 1:
+                    raise adapter.socket.timeout()
+                return b""
+
+        connection = Connection()
+        with patch.object(adapter.socket, "create_connection",
+                          return_value=connection):
+            adapter._connection_loop()
+
+        self.assertIn(b'{"t":"hello","app":"openspmouse-fusion"}\n', connection.sent)
+        self.assertIn(b'{"t":"context","value":"fusion.sketch"}\n', connection.sent)
+
+    def test_context_probe_reports_sketch_entry_and_exit_only_once(self):
+        adapter = load_adapter()
+        adapter._socket = object()
+        adapter._app = types.SimpleNamespace(activeEditObject=None)
+        handler = adapter._MotionHandler()
+
+        with patch.object(adapter.time, "monotonic", side_effect=[0.0, 0.3, 0.6, 0.9]):
+            handler.notify(types.SimpleNamespace(additionalInfo='{"t":"context_probe"}'))
+            self.assertEqual(adapter._context_updates.get_nowait(), "fusion.design")
+
+            handler.notify(types.SimpleNamespace(additionalInfo='{"t":"context_probe"}'))
+            self.assertTrue(adapter._context_updates.empty())
+
+            adapter._app.activeEditObject = types.SimpleNamespace(
+                objectType="adsk::fusion::Sketch")
+            handler.notify(types.SimpleNamespace(additionalInfo='{"t":"context_probe"}'))
+            self.assertEqual(adapter._context_updates.get_nowait(), "fusion.sketch")
+
+            adapter._app.activeEditObject = types.SimpleNamespace(
+                objectType="adsk::fusion::Component")
+            handler.notify(types.SimpleNamespace(additionalInfo='{"t":"context_probe"}'))
+            self.assertEqual(adapter._context_updates.get_nowait(), "fusion.design")
+
+    def test_context_sampling_is_rate_limited(self):
+        adapter = load_adapter()
+        adapter._socket = object()
+        adapter._app = types.SimpleNamespace(activeEditObject=None)
+        handler = adapter._MotionHandler()
+        probe = types.SimpleNamespace(additionalInfo='{"t":"context_probe"}')
+
+        with patch.object(adapter.time, "monotonic", side_effect=[1.0, 1.1, 1.26]):
+            handler.notify(probe)
+            self.assertEqual(adapter._context_updates.get_nowait(), "fusion.design")
+            adapter._app.activeEditObject = types.SimpleNamespace(
+                objectType="adsk::fusion::Sketch")
+            handler.notify(probe)
+            self.assertTrue(adapter._context_updates.empty())
+            handler.notify(probe)
+            self.assertEqual(adapter._context_updates.get_nowait(), "fusion.sketch")
+
     def test_failed_idle_reconnects_do_not_fire_rest_events(self):
         adapter = load_adapter()
         adapter._stop = StopAfterWaits(3)
