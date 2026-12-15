@@ -59,6 +59,7 @@ class FakeCamera:
 class FakeViewport:
     def __init__(self, camera):
         self._camera = camera
+        self.assignment_count = 0
         self.refresh_count = 0
         self.frontEyeDirection = point(0.0, 1.0, 0.0)
         self.frontUpDirection = point(0.0, 0.0, 1.0)
@@ -69,6 +70,7 @@ class FakeViewport:
 
     @camera.setter
     def camera(self, value):
+        self.assignment_count += 1
         self._camera = copy.deepcopy(value)
 
     def refresh(self):
@@ -473,6 +475,66 @@ class CameraAdapterTests(unittest.TestCase):
         adapter._apply_view("top")
 
         self.assertAlmostEqual(viewport.camera.perspectiveAngle, 0.81)
+
+    def test_roll_view_preserves_framing_and_animates_in_both_directions(self):
+        for camera_type in (0, 1):
+            with self.subTest(camera_type=camera_type):
+                adapter = load_adapter()
+                viewport = FakeViewport(FakeCamera(camera_type=camera_type))
+                viewport._camera.eye = point(1.0, -8.0, 3.0)
+                viewport._camera.target = point(1.0, 2.0, 3.0)
+                viewport._camera.perspectiveAngle = 0.81
+                adapter._app = types.SimpleNamespace(activeViewport=viewport)
+                before = viewport.camera
+
+                adapter._apply_view("roll90")
+                clockwise = viewport.camera
+                self.assertAlmostEqual(clockwise.upVector.x, -1.0)
+                self.assertEqual((clockwise.eye.x, clockwise.eye.y, clockwise.eye.z),
+                                 (before.eye.x, before.eye.y, before.eye.z))
+                self.assertEqual((clockwise.target.x, clockwise.target.y,
+                                  clockwise.target.z),
+                                 (before.target.x, before.target.y, before.target.z))
+                if camera_type == 0:
+                    self.assertEqual(clockwise.extents, before.extents)
+                else:
+                    self.assertEqual(clockwise.perspectiveAngle,
+                                     before.perspectiveAngle)
+                self.assertFalse(clockwise.isFitView)
+                self.assertTrue(clockwise.isSmoothTransition)
+                self.assertEqual(clockwise.viewOrientation, 0)
+                self.assertEqual(clockwise.orientation_set_count, 1)
+                self.assertEqual(viewport.assignment_count, 1)
+
+                adapter._apply_view("roll90-ccw")
+                restored = viewport.camera
+                self.assertAlmostEqual(restored.upVector.x, 0.0)
+                self.assertAlmostEqual(restored.upVector.z, 1.0)
+                self.assertFalse(restored.isFitView)
+                self.assertTrue(restored.isSmoothTransition)
+                self.assertEqual(restored.orientation_set_count, 1)
+
+    def test_roll_immediately_after_top_view_has_no_intermediate_pose_jump(self):
+        adapter = load_adapter()
+        viewport = FakeViewport(FakeCamera(camera_type=0))
+        adapter._app = types.SimpleNamespace(activeViewport=viewport)
+
+        adapter._apply_view("top")
+        before = viewport.camera
+        self.assertEqual(before.viewOrientation, 3)
+        self.assertEqual(viewport.assignment_count, 1)
+
+        adapter._apply_view("roll90")
+        after = viewport.camera
+        self.assertEqual(viewport.assignment_count, 2)
+        self.assertEqual(after.viewOrientation, 0)
+        self.assertEqual(after.orientation_set_count, 1)
+        self.assertEqual((after.eye.x, after.eye.y, after.eye.z),
+                         (before.eye.x, before.eye.y, before.eye.z))
+        self.assertEqual((after.target.x, after.target.y, after.target.z),
+                         (before.target.x, before.target.y, before.target.z))
+        self.assertEqual(after.extents, before.extents)
+        self.assertTrue(after.isSmoothTransition)
 
     def test_fit_preserves_orientation_and_home_uses_fitted_iso(self):
         adapter = load_adapter()

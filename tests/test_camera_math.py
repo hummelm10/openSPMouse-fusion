@@ -5,7 +5,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "OpenSPMouseFusion"))
-from camera_math import move_camera, standard_view_basis, zoom_factor
+from camera_math import move_camera, roll_up_vector, standard_view_basis, zoom_factor
 
 
 class CameraMathTests(unittest.TestCase):
@@ -43,6 +43,34 @@ class CameraMathTests(unittest.TestCase):
         self.assertGreater(outward, 1.0)
         self.assertAlmostEqual(inward * outward, 1.0)
         self.assertEqual(zoom_factor(0.8, 0.0), 1.0)
+
+    def test_quarter_roll_rotates_screen_clockwise_and_reverses_cleanly(self):
+        eye = (0.0, -10.0, 0.0)
+        target = (0.0, 0.0, 0.0)
+        up = (0.0, 0.0, 1.0)
+        clockwise = roll_up_vector(eye, target, up)
+        counterclockwise = roll_up_vector(eye, target, up, clockwise=False)
+
+        self.assertAlmostEqual(clockwise[0], -1.0)
+        self.assertAlmostEqual(counterclockwise[0], 1.0)
+        self.assertAlmostEqual(clockwise[2], 0.0)
+        restored = roll_up_vector(eye, target, clockwise, clockwise=False)
+        for actual, expected in zip(restored, up):
+            self.assertAlmostEqual(actual, expected)
+
+    def test_four_quarter_rolls_preserve_orthogonal_unit_up(self):
+        eye = (4.0, -8.0, 6.0)
+        target = (1.0, 2.0, 3.0)
+        up = (0.2, 0.1, 0.9)
+        initial = roll_up_vector(eye, target, up, clockwise=False)
+        up = initial
+        outward = tuple(a - b for a, b in zip(eye, target))
+        for _ in range(4):
+            up = roll_up_vector(eye, target, up)
+            self.assertAlmostEqual(sum(x * y for x, y in zip(up, outward)), 0.0)
+            self.assertAlmostEqual(math.sqrt(sum(x * x for x in up)), 1.0)
+        for actual, expected in zip(up, initial):
+            self.assertAlmostEqual(actual, expected)
 
     def test_rest_keeps_camera_unchanged(self):
         pose = ((0.0, 0.0, 10.0), (0.0, 0.0, 0.0), (0.0, 1.0, 0.0))

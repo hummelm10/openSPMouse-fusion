@@ -216,6 +216,40 @@ def _apply_view(name):
     if viewport is None:
         return
     camera = viewport.camera
+    if name in ("roll90", "roll90-ccw"):
+        eye = (camera.eye.x, camera.eye.y, camera.eye.z)
+        target = (camera.target.x, camera.target.y, camera.target.z)
+        up = camera_math.roll_up_vector(
+            eye, target,
+            (camera.upVector.x, camera.upVector.y, camera.upVector.z),
+            clockwise=name == "roll90")
+        if camera.viewOrientation != adsk.core.ViewOrientations.ArbitraryViewOrientation:
+            # Fusion's standard-orientation setter resets camera values. Do
+            # this on the detached Camera, then restore everything before the
+            # single viewport assignment so there is no intermediate jump.
+            is_orthographic = camera.cameraType == adsk.core.CameraTypes.OrthographicCameraType
+            if is_orthographic:
+                has_extents, width, height = camera.getExtents()
+                if not has_extents:
+                    raise RuntimeError("Fusion did not provide orthographic camera extents")
+            else:
+                perspective_angle = camera.perspectiveAngle
+            camera.viewOrientation = adsk.core.ViewOrientations.ArbitraryViewOrientation
+            if is_orthographic:
+                if not camera.setExtents(width, height):
+                    raise RuntimeError("Fusion rejected orthographic camera extents")
+            else:
+                camera.perspectiveAngle = perspective_angle
+        camera.eye = adsk.core.Point3D.create(*eye)
+        camera.target = adsk.core.Point3D.create(*target)
+        camera.upVector = adsk.core.Vector3D.create(*up)
+        # A roll changes orientation only. Retain the current pivot, scale,
+        # orthographic extents and perspective angle instead of fitting again.
+        camera.isFitView = False
+        camera.isSmoothTransition = True
+        viewport.camera = camera
+        _last_applied_pose = None
+        return
     if name != "fit":
         # Build the standard views directly from the ViewCube frame. Setting
         # viewOrientation resets Fusion's pose and can make the first part of an

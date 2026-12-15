@@ -68,6 +68,19 @@ def rotate(vector, axis, angle):
                scale(axis, dot(axis, vector) * (1.0 - cosine)))
 
 
+def roll_up_vector(eye, target, up, clockwise=True):
+    """Roll the screen by 90 degrees while keeping the camera pivot fixed."""
+    # Camera's target-to-eye direction points toward the viewer. A positive
+    # right-hand turn around it rotates the image clockwise on the screen.
+    outward = normalized(sub(eye, target))
+    upright = sub(up, scale(outward, dot(up, outward)))
+    if length(upright) < 1e-9:
+        reference = (0.0, 0.0, 1.0) if abs(outward[2]) < 0.9 else (0.0, 1.0, 0.0)
+        upright = sub(reference, scale(outward, dot(reference, outward)))
+    angle = math.pi / 2.0 if clockwise else -math.pi / 2.0
+    return normalized(rotate(normalized(upright), outward, angle))
+
+
 def zoom_factor(raw_toward, seconds):
     """Scale perspective distance or orthographic extents for cap push/pull."""
     toward = max(-1.0, min(1.0, float(raw_toward)))
