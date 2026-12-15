@@ -88,7 +88,6 @@ def _apply_motion(axes):
     camera.upVector = adsk.core.Vector3D.create(*up)
     camera.isSmoothTransition = False
     viewport.camera = camera
-    viewport.refresh()
     _last_applied_pose = _pose_to_tuples(viewport.camera)
 
 
@@ -113,7 +112,6 @@ def _apply_view(name):
         camera.viewOrientation = getattr(adsk.core.ViewOrientations, value)
     camera.isSmoothTransition = False
     viewport.camera = camera
-    viewport.refresh()
     _last_applied_pose = None
 
 

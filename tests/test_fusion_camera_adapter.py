@@ -49,6 +49,7 @@ class FakeCamera:
 class FakeViewport:
     def __init__(self, camera):
         self._camera = camera
+        self.refresh_count = 0
 
     @property
     def camera(self):
@@ -59,6 +60,7 @@ class FakeViewport:
         self._camera = copy.deepcopy(value)
 
     def refresh(self):
+        self.refresh_count += 1
         if self._camera.viewOrientation == 3:
             self._camera.eye = point(0.0, -10.0, 0.0)
 
@@ -69,7 +71,8 @@ def load_adapter():
     core.Point3D = types.SimpleNamespace(create=point)
     core.Vector3D = types.SimpleNamespace(create=point)
     core.CameraTypes = types.SimpleNamespace(OrthographicCameraType=0)
-    core.ViewOrientations = types.SimpleNamespace(ArbitraryViewOrientation=0)
+    core.ViewOrientations = types.SimpleNamespace(
+        ArbitraryViewOrientation=0, FrontViewOrientation=3)
     core.Application = types.SimpleNamespace(log=lambda _: None)
     adsk = types.ModuleType("adsk")
     adsk.core = core
@@ -120,6 +123,19 @@ class CameraAdapterTests(unittest.TestCase):
         self.assertGreater(first_height, 0.0)
         self.assertGreater(viewport.camera.eye.z, first_height)
         self.assertEqual(viewport.camera.viewOrientation, 0)
+        self.assertEqual(viewport.refresh_count, 0)
+
+    def test_view_assignment_is_visible_without_forced_refresh(self):
+        adapter = load_adapter()
+        viewport = FakeViewport(FakeCamera(camera_type=0))
+        adapter._app = types.SimpleNamespace(activeViewport=viewport)
+        viewport._camera.eye = point(0.0, -8.0, 3.0)
+
+        adapter._apply_view("front")
+
+        self.assertEqual(viewport.camera.viewOrientation, 3)
+        self.assertEqual(viewport.camera.eye.z, 0.0)
+        self.assertEqual(viewport.refresh_count, 0)
 
     def test_orthographic_zoom_scales_preserved_extents(self):
         adapter = load_adapter()
@@ -132,6 +148,7 @@ class CameraAdapterTests(unittest.TestCase):
         self.assertLess(width, 20.0)
         self.assertAlmostEqual(width / height, 2.0)
         self.assertEqual(viewport.camera.viewOrientation, 0)
+        self.assertEqual(viewport.refresh_count, 0)
 
 
 if __name__ == "__main__":
