@@ -53,7 +53,9 @@ $project = Join-Path $coreRoot 'src/OpenSPMouse.App/OpenSPMouse.App.csproj'
 & dotnet publish $project -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -o $appOutput
 Assert-CommandSuccess 'OpenSPMouse publish'
 
-Copy-Item -LiteralPath $addinSource -Destination (Join-Path $stage 'FusionAddIn') -Recurse
+$addinOutput = Join-Path $stage 'FusionAddIn'
+New-Item -ItemType Directory -Path $addinOutput -Force | Out-Null
+Copy-Item -LiteralPath $addinSource -Destination $addinOutput -Recurse
 Copy-Item -LiteralPath (Join-Path $coreRoot 'docs/setup.md') -Destination (Join-Path $stage 'SETUP.md')
 
 $buildInfo = [ordered]@{
