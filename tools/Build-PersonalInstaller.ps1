@@ -54,6 +54,8 @@ foreach ($relative in @(
     'OpenSPMouse\OpenSPMouse.App.exe',
     'FusionAddIn\OpenSPMouseFusion\OpenSPMouseFusion.py',
     'FusionAddIn\OpenSPMouseFusion\OpenSPMouseFusion.manifest',
+    'assets\branding\openspmouse-logo-light.svg',
+    'assets\branding\openspmouse-logo-dark.svg',
     'build-manifest.json',
     'LICENSE-CORE.txt',
     'LICENSE-FUSION.txt',

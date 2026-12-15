@@ -1,8 +1,13 @@
-# OpenSPMouse Fusion adapter
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/branding/openspmouse-logo-dark.svg">
+  <img src="assets/branding/openspmouse-logo-light.svg" alt="OpenSPMouse" width="600">
+</picture>
+
+# Fusion adapter
 
 Private, independently developed Autodesk Fusion add-in for personal OpenSPMouse builds. This repository contains no Autodesk or 3Dconnexion SDK code or assets.
 
-The add-in is GPL-3.0-only with the additional permission in [FUSION-EXCEPTION.md](FUSION-EXCEPTION.md). It is kept separate from the OpenSPMouse core repository pending a public distribution review.
+The add-in is GPL-3.0-only with the additional permission in [FUSION-EXCEPTION.md](FUSION-EXCEPTION.md). The mirrored repo logo artwork is dedicated under [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/legalcode.en) to the extent a contributor holds copyright or related rights in it. It is kept separate from the OpenSPMouse core repository pending a public distribution review.
 
 ## Personal installation
 

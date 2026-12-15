@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 200" role="img" aria-labelledby="title">
+  <title id="title">OpenSPMouse</title>
+  <g fill="none" stroke-linecap="round">
+    <ellipse cx="103" cy="100" rx="53" ry="88" stroke="#B9C9ED" stroke-width="19"/>
+    <ellipse cx="103" cy="100" rx="88" ry="43" stroke="#00C9BC" stroke-width="19"/>
+    <ellipse cx="103" cy="100" rx="88" ry="43" transform="rotate(-35 103 100)" stroke="#FFB536" stroke-width="19"/>
+  </g>
+  <path d="M103 65 135 83 135 118 103 136 71 118 71 83Z" fill="#D8E2FA"/>
+  <text x="225" y="126" fill="#F4F8FF" font-family="Segoe UI, Arial, sans-serif" font-size="68" font-weight="700" letter-spacing="-2">OpenSPMouse</text>
+</svg>

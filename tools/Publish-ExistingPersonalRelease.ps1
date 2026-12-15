@@ -115,6 +115,13 @@ function Read-ZipBuildManifest([string]$path) {
             'OpenSPMouse/OpenSPMouse.App.exe',
             'FusionAddIn/OpenSPMouseFusion/OpenSPMouseFusion.py',
             'FusionAddIn/OpenSPMouseFusion/OpenSPMouseFusion.manifest',
+            'assets/branding/openspmouse-mark.png',
+            'assets/branding/openspmouse-logo.png',
+            'assets/branding/openspmouse.ico',
+            'assets/branding/openspmouse-logo-light.svg',
+            'assets/branding/openspmouse-logo-dark.svg',
+            'assets/branding/README.md',
+            'README.md',
             'LCD-setup.txt'
         )) {
             if ($names -notcontains $required) {

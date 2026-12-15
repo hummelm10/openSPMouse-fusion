@@ -73,6 +73,15 @@ Copy-Item -LiteralPath (Join-Path $coreRoot 'docs/setup.md') -Destination (Join-
 Copy-Item -LiteralPath (Join-Path $coreRoot 'docs/winusb-setup.md') -Destination (Join-Path $stage 'WINUSB-SETUP.md')
 Copy-Item -LiteralPath (Join-Path $coreRoot 'packaging/LCD-setup.txt') -Destination (Join-Path $stage 'LCD-setup.txt')
 Copy-Item -LiteralPath (Join-Path $coreRoot 'README.md') -Destination (Join-Path $stage 'README.md')
+$brandingOutput = Join-Path $stage 'assets/branding'
+New-Item -ItemType Directory -Path $brandingOutput -Force | Out-Null
+foreach ($asset in @(
+    'openspmouse-mark.png', 'openspmouse-logo.png', 'openspmouse.ico',
+    'openspmouse-logo-light.svg', 'openspmouse-logo-dark.svg',
+    'README.md', 'build_icon.py'
+)) {
+    Copy-Item -LiteralPath (Join-Path $coreRoot "assets/branding/$asset") -Destination (Join-Path $brandingOutput $asset)
+}
 $docsOutput = Join-Path $stage 'docs'
 New-Item -ItemType Directory -Path $docsOutput -Force | Out-Null
 foreach ($document in @('architecture.md', 'hardware-protocol.md', 'setup.md', 'winusb-setup.md')) {
