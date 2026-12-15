@@ -73,6 +73,11 @@ foreach ($sourceFile in $trackedAddinFiles) {
 Copy-Item -LiteralPath (Join-Path $coreRoot 'docs/setup.md') -Destination (Join-Path $stage 'SETUP.md')
 Copy-Item -LiteralPath (Join-Path $coreRoot 'docs/winusb-setup.md') -Destination (Join-Path $stage 'WINUSB-SETUP.md')
 Copy-Item -LiteralPath (Join-Path $coreRoot 'README.md') -Destination (Join-Path $stage 'README.md')
+$docsOutput = Join-Path $stage 'docs'
+New-Item -ItemType Directory -Path $docsOutput -Force | Out-Null
+foreach ($document in @('architecture.md', 'hardware-protocol.md', 'setup.md', 'winusb-setup.md')) {
+    Copy-Item -LiteralPath (Join-Path $coreRoot "docs/$document") -Destination (Join-Path $docsOutput $document)
+}
 Copy-Item -LiteralPath (Join-Path $fusionRoot 'RELEASE.md') -Destination (Join-Path $stage 'FUSION-SETUP.md')
 Copy-Item -LiteralPath (Join-Path $coreRoot 'LICENSE') -Destination (Join-Path $stage 'LICENSE-CORE.txt')
 Copy-Item -LiteralPath (Join-Path $fusionRoot 'LICENSE') -Destination (Join-Path $stage 'LICENSE-FUSION.txt')
