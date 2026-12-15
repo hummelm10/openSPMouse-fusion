@@ -1,0 +1,11 @@
+{
+  "autodeskProduct": "Fusion",
+  "type": "script",
+  "id": "",
+  "author": "OpenSPMouse contributors",
+  "description": { "": "Read-only Design toolbar catalog for OpenSPMouse development" },
+  "version": "0.1.0",
+  "runOnStartup": false,
+  "supportedOS": "windows",
+  "editEnabled": false
+}
