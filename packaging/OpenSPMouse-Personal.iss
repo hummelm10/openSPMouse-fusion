@@ -91,9 +91,26 @@ begin
     Result := ModernBase + '\OpenSPMouseFusion';
 end;
 
+function IsOwnedAddInDir(Path, OwnedPath: String): Boolean;
+begin
+  Result := (OwnedPath <> '') and
+    (CompareText(AddBackslash(Path), AddBackslash(OwnedPath)) = 0);
+end;
+
+function HasUnmanagedKnownAddInDir(OwnedPath: String): Boolean;
+var
+  ModernDir, LegacyDir: String;
+begin
+  ModernDir := ExpandConstant('{userappdata}\Autodesk\Autodesk Fusion\API\AddIns\OpenSPMouseFusion');
+  LegacyDir := ExpandConstant('{userappdata}\Autodesk\Autodesk Fusion 360\API\AddIns\OpenSPMouseFusion');
+  Result := (DirExists(ModernDir) and not IsOwnedAddInDir(ModernDir, OwnedPath)) or
+    (DirExists(LegacyDir) and not IsOwnedAddInDir(LegacyDir, OwnedPath));
+end;
+
 function InitializeSetup(): Boolean;
 var
   PluginUninstallKey, CoreUninstallKey, PersonalUninstallKey: String;
+  OwnedDir: String;
   ProcessCheckCode: Integer;
 begin
   PluginUninstallKey := 'Software\Microsoft\Windows\CurrentVersion\Uninstall\OpenSPMouse.FusionAddIn_is1';
@@ -109,11 +126,13 @@ begin
       mbError, MB_OK);
     Exit;
   end;
-  if DirExists(GetFusionAddInDir('')) and
-      not (RegKeyExists(HKCU, PersonalUninstallKey) or
-           RegKeyExists(HKLM, PersonalUninstallKey)) then
+  OwnedDir := '';
+  if RegKeyExists(HKCU, PersonalUninstallKey) or
+      RegKeyExists(HKLM, PersonalUninstallKey) then
+    RegQueryStringValue(HKCU, 'Software\OpenSPMouse Personal', 'FusionAddInDir', OwnedDir);
+  if HasUnmanagedKnownAddInDir(OwnedDir) then
   begin
-    MsgBox('An OpenSPMouseFusion add-in folder already exists but is not owned by the OpenSPMouse Personal installer. Back up or move that folder before installing, so setup cannot overwrite a manual copy.',
+    MsgBox('An unmanaged OpenSPMouseFusion folder exists in one of Fusion''s standard AddIns locations. Back up and move every folder not owned by this installer out of both the Autodesk Fusion and Autodesk Fusion 360 AddIns folders before installing.',
       mbError, MB_OK);
     Result := False;
   end;

@@ -8,6 +8,9 @@ select OpenSPMouseFusion under My Add-Ins, and run it once. The add-in requests
 startup with Fusion on later launches. If you changed Fusion's
 preferred API add-in folder, use the + button in that dialog to select the
 installed OpenSPMouseFusion folder.
+Setup checks both standard Fusion AddIns locations and refuses to overwrite
+an unmanaged OpenSPMouseFusion copy. Back up and move such a copy out of AddIns
+before installation.
 
 The SpacePilot Pro LCD and bezel keys need WinUSB on the separate MI_00 USB
 interface. This personal installer does not contain a Microsoft-trusted driver

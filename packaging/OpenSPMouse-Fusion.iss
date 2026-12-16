@@ -38,8 +38,23 @@ Type: files; Name: "{app}\OpenSPMouseFusion.worker.log"
 [Code]
 function GetFusionAddInDir(Param: String): String;
 var
-  ModernBase, LegacyBase: String;
+  ModernBase, LegacyBase, OwnKey, ExistingDir: String;
 begin
+  OwnKey := 'Software\Microsoft\Windows\CurrentVersion\Uninstall\OpenSPMouse.FusionAddIn_is1';
+  ExistingDir := '';
+  if RegQueryStringValue(HKCU, OwnKey, 'InstallLocation', ExistingDir) and
+      (ExistingDir <> '') then
+  begin
+    Result := ExistingDir;
+    Exit;
+  end;
+  ExistingDir := '';
+  if RegQueryStringValue(HKLM, OwnKey, 'InstallLocation', ExistingDir) and
+      (ExistingDir <> '') then
+  begin
+    Result := ExistingDir;
+    Exit;
+  end;
   ModernBase := ExpandConstant('{userappdata}\Autodesk\Autodesk Fusion\API\AddIns');
   LegacyBase := ExpandConstant('{userappdata}\Autodesk\Autodesk Fusion 360\API\AddIns');
   if DirExists(ModernBase) then
@@ -50,9 +65,25 @@ begin
     Result := ModernBase + '\OpenSPMouseFusion';
 end;
 
+function IsOwnedAddInDir(Path, OwnedPath: String): Boolean;
+begin
+  Result := (OwnedPath <> '') and
+    (CompareText(AddBackslash(Path), AddBackslash(OwnedPath)) = 0);
+end;
+
+function HasUnmanagedKnownAddInDir(OwnedPath: String): Boolean;
+var
+  ModernDir, LegacyDir: String;
+begin
+  ModernDir := ExpandConstant('{userappdata}\Autodesk\Autodesk Fusion\API\AddIns\OpenSPMouseFusion');
+  LegacyDir := ExpandConstant('{userappdata}\Autodesk\Autodesk Fusion 360\API\AddIns\OpenSPMouseFusion');
+  Result := (DirExists(ModernDir) and not IsOwnedAddInDir(ModernDir, OwnedPath)) or
+    (DirExists(LegacyDir) and not IsOwnedAddInDir(LegacyDir, OwnedPath));
+end;
+
 function InitializeSetup(): Boolean;
 var
-  CombinedKey, OwnKey, AddInDir: String;
+  CombinedKey, OwnKey, OwnedDir: String;
   ProcessCheckCode: Integer;
 begin
   Result := False;
@@ -63,10 +94,14 @@ begin
     Exit;
   end;
   OwnKey := 'Software\Microsoft\Windows\CurrentVersion\Uninstall\OpenSPMouse.FusionAddIn_is1';
-  AddInDir := GetFusionAddInDir('');
-  if DirExists(AddInDir) and not (RegKeyExists(HKCU, OwnKey) or RegKeyExists(HKLM, OwnKey)) then
+  OwnedDir := '';
+  if RegKeyExists(HKCU, OwnKey) then
+    RegQueryStringValue(HKCU, OwnKey, 'InstallLocation', OwnedDir)
+  else if RegKeyExists(HKLM, OwnKey) then
+    RegQueryStringValue(HKLM, OwnKey, 'InstallLocation', OwnedDir);
+  if HasUnmanagedKnownAddInDir(OwnedDir) then
   begin
-    MsgBox('An OpenSPMouseFusion folder already exists outside this installer. Back it up and move it out of Fusion''s AddIns folder before installing, so uninstall cannot remove its files.', mbError, MB_OK);
+    MsgBox('An unmanaged OpenSPMouseFusion folder exists in one of Fusion''s standard AddIns locations. Back up and move every folder not owned by this installer out of both the Autodesk Fusion and Autodesk Fusion 360 AddIns folders before installing.', mbError, MB_OK);
     Exit;
   end;
   if Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
