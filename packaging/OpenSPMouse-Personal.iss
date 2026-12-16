@@ -12,6 +12,7 @@ AppVersion={#AppVersion}
 AppPublisher=OpenSPMouse contributors
 DefaultDirName={localappdata}\Programs\OpenSPMouse Personal
 DefaultGroupName=OpenSPMouse Personal
+DisableDirPage=yes
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64os
 ArchitecturesInstallIn64BitMode=x64os
@@ -33,16 +34,53 @@ Source: "{#BundleDir}\LICENSE-CORE.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#BundleDir}\LICENSE-FUSION.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#BundleDir}\FUSION-EXCEPTION.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#BundleDir}\LCD-setup.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#BundleDir}\lcd-setup\*"; DestDir: "{app}\lcd-setup"; Flags: ignoreversion
 Source: "Personal-setup.txt"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\OpenSPMouse Personal"; Filename: "{app}\OpenSPMouse.App.exe"
+Name: "{group}\Configure SpacePilot Pro LCD"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -NoExit -ExecutionPolicy Bypass -File ""{app}\lcd-setup\SpacePilotPro-LcdSetup.ps1"" -Action Guide"
+Name: "{group}\Restore SpacePilot Pro LCD driver"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -NoExit -ExecutionPolicy Bypass -File ""{app}\lcd-setup\SpacePilotPro-LcdSetup.ps1"" -Action Remove"
+
+[Run]
+Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -NoExit -ExecutionPolicy Bypass -File ""{app}\lcd-setup\SpacePilotPro-LcdSetup.ps1"" -Action Guide"; Description: "Configure SpacePilot Pro LCD (guided WinUSB setup)"; Flags: postinstall skipifsilent unchecked nowait
+
+[Registry]
+Root: HKCU; Subkey: "Software\OpenSPMouse Personal"; ValueType: string; ValueName: "FusionAddInDir"; ValueData: "{code:GetFusionAddInDir}"; Flags: uninsdeletevalue
+
+[UninstallDelete]
+Type: filesandordirs; Name: "{code:GetFusionAddInDir}\__pycache__"
+Type: files; Name: "{code:GetFusionAddInDir}\OpenSPMouseFusion.worker.log"
+Type: files; Name: "{localappdata}\OpenSPMouse\driver-state\before-zadig-*.json"; Check: ShouldDeleteDriverState
+Type: dirifempty; Name: "{localappdata}\OpenSPMouse\driver-state"; Check: ShouldDeleteDriverState
+Type: dirifempty; Name: "{localappdata}\OpenSPMouse"; Check: ShouldDeleteDriverState
 
 [Code]
+var
+  DeleteProfilesAfterUninstall: Boolean;
+  AddInDirForUninstall: String;
+  LcdRemovalSucceeded: Boolean;
+
+function ShouldDeleteDriverState(): Boolean;
+begin
+  Result := LcdRemovalSucceeded and DeleteProfilesAfterUninstall;
+end;
+
 function GetFusionAddInDir(Param: String): String;
 var
-  ModernBase, LegacyBase: String;
+  ModernBase, LegacyBase, ExistingDir: String;
 begin
+  if AddInDirForUninstall <> '' then
+  begin
+    Result := AddInDirForUninstall;
+    Exit;
+  end;
+  if RegQueryStringValue(HKCU, 'Software\OpenSPMouse Personal', 'FusionAddInDir', ExistingDir) and
+      (ExistingDir <> '') then
+  begin
+    Result := ExistingDir;
+    Exit;
+  end;
   ModernBase := ExpandConstant('{userappdata}\Autodesk\Autodesk Fusion\API\AddIns');
   LegacyBase := ExpandConstant('{userappdata}\Autodesk\Autodesk Fusion 360\API\AddIns');
   if DirExists(ModernBase) then
@@ -51,4 +89,92 @@ begin
     Result := LegacyBase + '\OpenSPMouseFusion'
   else
     Result := ModernBase + '\OpenSPMouseFusion';
+end;
+
+function InitializeSetup(): Boolean;
+var
+  PluginUninstallKey, CoreUninstallKey, PersonalUninstallKey: String;
+  ProcessCheckCode: Integer;
+begin
+  PluginUninstallKey := 'Software\Microsoft\Windows\CurrentVersion\Uninstall\OpenSPMouse.FusionAddIn_is1';
+  CoreUninstallKey := 'Software\Microsoft\Windows\CurrentVersion\Uninstall\OpenSPMouse.SpacePilotPro_is1';
+  PersonalUninstallKey := 'Software\Microsoft\Windows\CurrentVersion\Uninstall\OpenSPMouse.PersonalFusion_is1';
+  Result := not (RegKeyExists(HKCU, PluginUninstallKey) or
+                RegKeyExists(HKLM, PluginUninstallKey) or
+                RegKeyExists(HKCU, CoreUninstallKey) or
+                RegKeyExists(HKLM, CoreUninstallKey));
+  if not Result then
+  begin
+    MsgBox('A separate OpenSPMouse core or Fusion add-in package is installed. Uninstall it first, then run OpenSPMouse Personal setup again. This prevents duplicate processes and installers from claiming the same files.',
+      mbError, MB_OK);
+    Exit;
+  end;
+  if DirExists(GetFusionAddInDir('')) and
+      not (RegKeyExists(HKCU, PersonalUninstallKey) or
+           RegKeyExists(HKLM, PersonalUninstallKey)) then
+  begin
+    MsgBox('An OpenSPMouseFusion add-in folder already exists but is not owned by the OpenSPMouse Personal installer. Back up or move that folder before installing, so setup cannot overwrite a manual copy.',
+      mbError, MB_OK);
+    Result := False;
+  end;
+  if not Result then Exit;
+  if Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+      '-NoProfile -Command "if (Get-Process -Name Fusion360 -ErrorAction SilentlyContinue) { exit 9 } else { exit 0 }"',
+      '', SW_HIDE, ewWaitUntilTerminated, ProcessCheckCode) and
+      (ProcessCheckCode = 9) then
+  begin
+    MsgBox('Close Autodesk Fusion before installing OpenSPMouse Personal, then run setup again. The add-in files must not change while Fusion is running.',
+      mbError, MB_OK);
+    Result := False;
+  end;
+end;
+
+function InitializeUninstall(): Boolean;
+var
+  ResultCode: Integer;
+  ScriptPath, Params: String;
+  ProcessCheckCode: Integer;
+begin
+  Result := True;
+  DeleteProfilesAfterUninstall := False;
+  LcdRemovalSucceeded := False;
+  RegQueryStringValue(HKCU, 'Software\OpenSPMouse Personal', 'FusionAddInDir', AddInDirForUninstall);
+  if UninstallSilent then Exit;
+  if Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+      '-NoProfile -Command "if (Get-Process -Name Fusion360 -ErrorAction SilentlyContinue) { exit 9 } else { exit 0 }"',
+      '', SW_HIDE, ewWaitUntilTerminated, ProcessCheckCode) and
+      (ProcessCheckCode = 9) then
+  begin
+    MsgBox('Close Autodesk Fusion before uninstalling OpenSPMouse Personal, then run the uninstaller again. The add-in files must not be deleted while Fusion is running.',
+      mbError, MB_OK);
+    Result := False;
+    Exit;
+  end;
+  if MsgBox('Remove the SpacePilot Pro LCD WinUSB package before uninstalling OpenSPMouse Personal? The helper verifies the exact MI_00 device and asks again before removing a driver. Choose No to keep the current binding.',
+      mbConfirmation, MB_YESNO) = IDYES then
+  begin
+    ScriptPath := ExpandConstant('{app}\lcd-setup\SpacePilotPro-LcdSetup.ps1');
+    Params := '-NoProfile -ExecutionPolicy Bypass -File "' + ScriptPath + '" -Action Remove';
+    if not Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+        Params, '', SW_SHOWNORMAL, ewWaitUntilTerminated, ResultCode) or
+        (ResultCode <> 0) then
+    begin
+      if MsgBox('The LCD driver cleanup did not complete. Continue uninstalling the app? You can restore MI_00 later through Device Manager using LCD-setup.txt.',
+          mbConfirmation, MB_YESNO) = IDNO then Result := False;
+    end
+    else
+      LcdRemovalSucceeded := True;
+  end;
+  if Result then
+    DeleteProfilesAfterUninstall := MsgBox('Keep your OpenSPMouse profiles and settings for a later reinstall? Choose No to delete profiles.json.',
+      mbConfirmation, MB_YESNO) = IDNO;
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if (CurUninstallStep = usPostUninstall) and DeleteProfilesAfterUninstall then
+  begin
+    DeleteFile(ExpandConstant('{userappdata}\OpenSPMouse\profiles.json'));
+    RemoveDir(ExpandConstant('{userappdata}\OpenSPMouse'));
+  end;
 end;

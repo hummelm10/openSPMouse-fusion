@@ -51,13 +51,23 @@ Assert-CommandSuccess 'Fusion revision lookup'
 
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $artifactsRoot = Join-Path $fusionRoot 'artifacts'
+$archive = Join-Path $artifactsRoot "OpenSPMouse-$Version-personal-win-x64.zip"
+if (Test-Path -LiteralPath $archive -PathType Leaf) {
+    throw "A personal archive for $Version already exists. Choose a new version rather than overwrite a tested artifact."
+}
 $stage = Join-Path $artifactsRoot "stage-$Version-$stamp"
 $appOutput = Join-Path $stage 'OpenSPMouse'
 New-Item -ItemType Directory -Path $appOutput -Force | Out-Null
 
 $project = Join-Path $coreRoot 'src/OpenSPMouse.App/OpenSPMouse.App.csproj'
-& dotnet publish $project -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -o $appOutput
+& dotnet publish $project -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false `
+    "-p:Version=$Version" '-p:OpenSPMouseUpdateChannel=stable' -o $appOutput
 Assert-CommandSuccess 'OpenSPMouse publish'
+
+$lcdSetupOutput = Join-Path $stage 'lcd-setup'
+& (Join-Path $coreRoot 'packaging/Prepare-Zadig.ps1') -DestinationDirectory $lcdSetupOutput
+Copy-Item -LiteralPath (Join-Path $coreRoot 'packaging/SpacePilotPro-LcdSetup.ps1') `
+    -Destination (Join-Path $lcdSetupOutput 'SpacePilotPro-LcdSetup.ps1')
 
 $addinOutput = Join-Path $stage 'FusionAddIn'
 New-Item -ItemType Directory -Path $addinOutput -Force | Out-Null
@@ -69,6 +79,15 @@ foreach ($sourceFile in $trackedAddinFiles) {
     New-Item -ItemType Directory -Path (Split-Path $destination -Parent) -Force | Out-Null
     Copy-Item -LiteralPath (Join-Path $fusionRoot $sourceFile) -Destination $destination
 }
+$addinManifestPath = Join-Path $addinOutput 'OpenSPMouseFusion\OpenSPMouseFusion.manifest'
+$addinManifest = Get-Content -LiteralPath $addinManifestPath -Raw | ConvertFrom-Json
+if ($addinManifest.type -ne 'addin' -or $addinManifest.runOnStartup -ne $true) {
+    throw 'The Fusion add-in manifest is not the expected startup add-in.'
+}
+$addinManifest.version = $Version
+[System.IO.File]::WriteAllText($addinManifestPath,
+    ($addinManifest | ConvertTo-Json -Depth 20),
+    [System.Text.UTF8Encoding]::new($false))
 Copy-Item -LiteralPath (Join-Path $coreRoot 'docs/setup.md') -Destination (Join-Path $stage 'SETUP.md')
 Copy-Item -LiteralPath (Join-Path $coreRoot 'docs/winusb-setup.md') -Destination (Join-Path $stage 'WINUSB-SETUP.md')
 Copy-Item -LiteralPath (Join-Path $coreRoot 'packaging/LCD-setup.txt') -Destination (Join-Path $stage 'LCD-setup.txt')
@@ -102,6 +121,5 @@ $buildInfo = [ordered]@{
 }
 $buildInfo | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $stage 'build-manifest.json') -Encoding utf8
 
-$archive = Join-Path $artifactsRoot "OpenSPMouse-$Version-personal-win-x64.zip"
-Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $archive -CompressionLevel Optimal -Force
+Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $archive -CompressionLevel Optimal
 Write-Output "Built private personal bundle: $archive"

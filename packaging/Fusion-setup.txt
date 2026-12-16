@@ -1,0 +1,7 @@
+This installer places only the OpenSPMouse Fusion add-in in the current user's Autodesk Fusion add-in folder. Install a matching OpenSPMouse desktop build separately. Close Fusion before installing or uninstalling this add-in, then reopen it and enable OpenSPMouseFusion in Utilities > Scripts and Add-Ins. Its manifest requests startup on later Fusion launches.
+
+If OpenSPMouseFusion was copied into AddIns by hand, back up that folder outside AddIns and move it away before installing. Setup refuses to overwrite an add-in folder it does not own.
+
+Uninstalling this package removes the installed add-in files. It does not remove Autodesk Fusion, OpenSPMouse desktop profiles, or device drivers. Uninstall this package before installing the combined OpenSPMouse Personal installer; they manage the same add-in folder.
+
+This is a private preview build. Its public distribution and clean-install behavior have not yet been cleared or verified.

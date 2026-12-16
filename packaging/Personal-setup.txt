@@ -10,9 +10,16 @@ preferred API add-in folder, use the + button in that dialog to select the
 installed OpenSPMouseFusion folder.
 
 The SpacePilot Pro LCD and bezel keys need WinUSB on the separate MI_00 USB
-interface. This personal installer does not yet contain a Microsoft-signed
-driver package. Read LCD-setup.txt beside OpenSPMouse.App.exe for the guided
-Zadig step and rollback instructions. MI_01 remains on Windows HID.
+interface. This personal installer does not contain a Microsoft-trusted driver
+package. It bundles the official Akeo-signed Zadig 2.9 utility and matching
+GPL source for a guided MI_00 setup. Use Start > OpenSPMouse Personal >
+Configure SpacePilot Pro LCD and read LCD-setup.txt for the checks and rollback.
+Zadig generates a locally signed package and adds its certificate to Windows
+trust stores. MI_01 remains on Microsoft HID.
+
+Uninstall offers verified removal of an exact MI_00 Zadig/OpenSPMouse package
+and asks whether to keep profiles.json. It leaves unrelated drivers and Zadig
+certificates in place. Use the saved legacy installer if restoring its LCD driver.
 
 The installed build-manifest.json records the exact core and private Fusion
 commits in this personal build. Do not upload this installer to a public

@@ -122,7 +122,11 @@ function Read-ZipBuildManifest([string]$path) {
             'assets/branding/openspmouse-logo-dark.svg',
             'assets/branding/README.md',
             'README.md',
-            'LCD-setup.txt'
+            'LCD-setup.txt',
+            'lcd-setup/SpacePilotPro-LcdSetup.ps1',
+            'lcd-setup/zadig-2.9.exe',
+            'lcd-setup/libwdi-v1.5.1-source.zip',
+            'lcd-setup/Zadig-NOTICE.txt'
         )) {
             if ($names -notcontains $required) {
                 throw "The ZIP is missing $required."
@@ -188,7 +192,8 @@ if ($sidecar.version -ne $Version -or $zipManifest.version -ne $Version -or
     $sidecar.fusionRepository -ne $repoName -or $zipManifest.fusionRepository -ne $repoName -or
     $sidecar.coreCommit -ne $coreHead -or $zipManifest.coreCommit -ne $coreHead -or
     $sidecar.fusionCommit -ne $fusionHead -or $zipManifest.fusionCommit -ne $fusionHead -or
-    $sidecar.privateFusionIncluded -ne $true -or $sidecar.lcdDriverIncluded -ne $false) {
+    $sidecar.privateFusionIncluded -ne $true -or $sidecar.lcdDriverIncluded -ne $false -or
+    $sidecar.guidedLcdToolIncluded -ne $true) {
     throw 'The ZIP manifest, sidecar, and clean pushed commits do not agree.'
 }
 if ($sidecar.installerSha256 -ne $ExpectedInstallerSha256 -or
@@ -241,7 +246,8 @@ $notesPath = Join-Path $artifactsRoot "installer\release-notes-$Version.txt"
     "Archive SHA-256: $archiveHash",
     '',
     'Private personal build with the desktop app and Autodesk Fusion add-in.',
-    'The LCD still requires the guided MI_00 WinUSB setup in LCD-setup.txt.'
+    'The bundled Akeo-signed Zadig utility still requires guided MI_00 selection and administrator approval.',
+    'Windows 10 and clean-machine installer validation are pending.'
 ) | Set-Content -LiteralPath $notesPath -Encoding utf8
 
 & gh release create $tag --repo $repoName --title "OpenSPMouse $Version (personal)" `
