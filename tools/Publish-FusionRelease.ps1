@@ -73,9 +73,13 @@ function ConvertFrom-AddInManifest([string]$jsonText) {
 }
 
 function Get-Release {
-    $json = & gh api "repos/$repoName/releases/tags/$tag"
+    # GitHub's release-by-tag API returns 404 while a release is still draft.
+    $json = & gh api "repos/$repoName/releases?per_page=100"
     if ($LASTEXITCODE -ne 0 -or -not $json) { throw "Cannot inspect release $tag." }
-    return (($json -join "`n") | ConvertFrom-Json)
+    $matches = @((($json -join "`n") | ConvertFrom-Json) |
+        Where-Object tag_name -eq $tag)
+    if ($matches.Count -ne 1) { throw "Cannot find a unique release for $tag." }
+    return $matches[0]
 }
 
 function Assert-Assets($release, $paths) {
