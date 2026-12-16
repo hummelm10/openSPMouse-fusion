@@ -105,8 +105,10 @@ if (-not (Get-Command git -ErrorAction SilentlyContinue) -or
 Assert-PrivateOrigin
 $head = Get-CleanPushedHead
 $sidecar = Get-Content -LiteralPath $sidecarPath -Raw | ConvertFrom-Json
+$matchingCoreVersion = [string]$sidecar.matchingCoreVersion
 if ($sidecar.version -ne $Version -or $sidecar.repository -ne $repoName -or
     $sidecar.fusionCommit -ne $head -or $sidecar.kind -ne 'fusion-addin-only' -or
+    $matchingCoreVersion -notmatch '^[0-9]+\.[0-9]+\.[0-9]+([-.][A-Za-z0-9.]+)?$' -or
     $sidecar.installerSha256 -ne $ExpectedInstallerSha256 -or
     $sidecar.archiveSha256 -ne $ExpectedArchiveSha256) {
     throw 'Fusion release sidecar does not match this version, commit, and expected hashes.'
@@ -135,7 +137,8 @@ try {
     try { $manifest = $reader.ReadToEnd() | ConvertFrom-Json }
     finally { $reader.Dispose() }
     if ($manifest.version -ne $Version -or $manifest.repository -ne $repoName -or
-        $manifest.fusionCommit -ne $head -or $manifest.kind -ne 'fusion-addin-only') {
+        $manifest.fusionCommit -ne $head -or $manifest.kind -ne 'fusion-addin-only' -or
+        $manifest.matchingCoreVersion -ne $matchingCoreVersion) {
         throw 'Fusion ZIP manifest does not match source and sidecar.'
     }
     $addinEntry = @($zip.Entries | Where-Object FullName -eq 'OpenSPMouseFusion/OpenSPMouseFusion.manifest')
@@ -167,7 +170,7 @@ Assert-Hash $archive $ExpectedArchiveSha256
 $notesPath = Join-Path $artifactsRoot "installer\fusion-release-notes-$Version.txt"
 @(
     "OpenSPMouse Fusion add-in $Version (private preview)", '',
-    "Fusion commit: $head", "Matching desktop version: $Version", '',
+    "Fusion commit: $head", "Matching desktop version: $matchingCoreVersion", '',
     'This installer contains only the Fusion add-in. Install the matching OpenSPMouse desktop build separately.',
     'Clean-install verification is scheduled after this private prerelease.'
 ) | Set-Content -LiteralPath $notesPath -Encoding utf8

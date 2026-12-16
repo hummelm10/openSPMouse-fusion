@@ -47,26 +47,26 @@ This second installer contains the Fusion add-in, its license, and a build manif
 After committing and pushing this private repository, build the add-in installer and manual ZIP:
 
 ```powershell
-.\tools\Build-FusionInstaller.ps1 -Version 0.1.0-preview.1
+.\tools\Build-FusionInstaller.ps1 -Version 0.1.0-preview.5 -CoreVersion 0.1.0-preview.7
 ```
 
-The builder refuses a public Fusion repository, an unexpected Git origin, a dirty checkout, or a commit not pushed to `origin/main`. It stages only Git-tracked add-in source files, records the Fusion commit and matching desktop version, and writes EXE/ZIP hashes to an ignored sidecar. Inspect the EXE and ZIP, record their hashes, and keep the exact files for the planned clean-install and uninstall test.
+The builder refuses a public Fusion repository, an unexpected Git origin, a dirty checkout, or a commit not pushed to `origin/main`. It stages only Git-tracked add-in source files, records the Fusion commit and the explicitly supplied matching desktop version, and writes EXE/ZIP hashes to an ignored sidecar. If `-CoreVersion` is omitted for an older same-version pair, it defaults to the Fusion version. Inspect the EXE and ZIP, record their hashes, and keep the exact files for the planned clean-install and uninstall test. The EXE uses the project icon for setup, uninstall, and Windows Programs and Features.
 
 Tag the packaged Fusion commit and push the tag:
 
 ```powershell
-git tag fusion-v0.1.0-preview.1
-git push origin fusion-v0.1.0-preview.1
+git tag fusion-v0.1.0-preview.5
+git push origin fusion-v0.1.0-preview.5
 ```
 
 Then validate and publish the exact installer, ZIP, and sidecar as a **private prerelease**:
 
 ```powershell
-$installerHash = (Get-FileHash artifacts\installer\OpenSPMouseFusion-0.1.0-preview.1-win-x64.exe -Algorithm SHA256).Hash
-$archiveHash = (Get-FileHash artifacts\OpenSPMouseFusion-0.1.0-preview.1-win-x64.zip -Algorithm SHA256).Hash
-.\tools\Publish-FusionRelease.ps1 -Version 0.1.0-preview.1 `
+$installerHash = (Get-FileHash artifacts\installer\OpenSPMouseFusion-0.1.0-preview.5-win-x64.exe -Algorithm SHA256).Hash
+$archiveHash = (Get-FileHash artifacts\OpenSPMouseFusion-0.1.0-preview.5-win-x64.zip -Algorithm SHA256).Hash
+.\tools\Publish-FusionRelease.ps1 -Version 0.1.0-preview.5 `
     -ExpectedInstallerSha256 $installerHash -ExpectedArchiveSha256 $archiveHash
-.\tools\Publish-FusionRelease.ps1 -Version 0.1.0-preview.1 `
+.\tools\Publish-FusionRelease.ps1 -Version 0.1.0-preview.5 `
     -ExpectedInstallerSha256 $installerHash -ExpectedArchiveSha256 $archiveHash -Publish
 ```
 

@@ -21,8 +21,10 @@ OutputDir=..\artifacts\installer
 OutputBaseFilename=OpenSPMouseFusion-{#AppVersion}-win-x64
 Compression=lzma2
 SolidCompression=yes
+SetupIconFile=..\assets\branding\openspmouse.ico
 LicenseFile=..\LICENSE
 InfoBeforeFile=Fusion-setup.txt
+UninstallDisplayIcon={app}\branding\openspmouse.ico
 
 [Files]
 Source: "{#StageDir}\OpenSPMouseFusion\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -30,6 +32,7 @@ Source: "{#StageDir}\build-manifest.json"; DestDir: "{app}"; Flags: ignoreversio
 Source: "{#StageDir}\LICENSE-FUSION.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\FUSION-EXCEPTION.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\Fusion-setup.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\assets\branding\openspmouse.ico"; DestDir: "{app}\branding"; Flags: ignoreversion
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\__pycache__"

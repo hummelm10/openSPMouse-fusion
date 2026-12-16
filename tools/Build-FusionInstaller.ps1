@@ -3,10 +3,13 @@ param(
     [Parameter(Mandatory = $true)]
     [ValidatePattern('^[0-9]+\.[0-9]+\.[0-9]+([-.][A-Za-z0-9.]+)?$')]
     [string]$Version,
+    [ValidatePattern('^[0-9]+\.[0-9]+\.[0-9]+([-.][A-Za-z0-9.]+)?$')]
+    [string]$CoreVersion,
     [string]$IsccPath
 )
 
 $ErrorActionPreference = 'Stop'
+if (-not $CoreVersion) { $CoreVersion = $Version }
 $fusionRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $repoName = 'hummelm10/openSPMouse-fusion'
 $artifactsRoot = Join-Path $fusionRoot 'artifacts'
@@ -111,7 +114,7 @@ $manifest = [ordered]@{
     repository = $repoName
     fusionCommit = $fusionCommit
     kind = 'fusion-addin-only'
-    matchingCoreVersion = $Version
+    matchingCoreVersion = $CoreVersion
 }
 $manifestPath = Join-Path $stageDir 'build-manifest.json'
 $manifest | ConvertTo-Json | Set-Content -LiteralPath $manifestPath -Encoding utf8
@@ -130,7 +133,7 @@ $sidecar = [ordered]@{
     repository = $repoName
     fusionCommit = $fusionCommit
     kind = 'fusion-addin-only'
-    matchingCoreVersion = $Version
+    matchingCoreVersion = $CoreVersion
     archiveSha256 = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash
     installerSha256 = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash
 }
