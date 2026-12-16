@@ -41,6 +41,15 @@ function Assert-PrivatePushedFusion {
     return $head
 }
 
+function ConvertFrom-AddInManifest([string]$jsonText) {
+    if ($PSVersionTable.PSVersion.Major -ge 6) {
+        return ConvertFrom-Json -InputObject $jsonText -AsHashtable
+    }
+    Add-Type -AssemblyName System.Web.Extensions
+    $serializer = New-Object System.Web.Script.Serialization.JavaScriptSerializer
+    return $serializer.DeserializeObject($jsonText)
+}
+
 if (-not (Get-Command git -ErrorAction SilentlyContinue) -or
     -not (Get-Command gh -ErrorAction SilentlyContinue)) {
     throw 'Git and GitHub CLI are required for private-release checks.'
@@ -86,13 +95,13 @@ foreach ($required in @('OpenSPMouseFusion.py', 'OpenSPMouseFusion.manifest', 'c
     }
 }
 $addinManifestPath = Join-Path $addinStage 'OpenSPMouseFusion.manifest'
-$addinManifest = Get-Content -LiteralPath $addinManifestPath -Raw | ConvertFrom-Json
-if ($addinManifest.type -ne 'addin' -or $addinManifest.runOnStartup -ne $true) {
+$addinManifest = ConvertFrom-AddInManifest (Get-Content -LiteralPath $addinManifestPath -Raw)
+if ($addinManifest['type'] -ne 'addin' -or $addinManifest['runOnStartup'] -ne $true) {
     throw 'The Fusion add-in manifest is not the expected startup add-in.'
 }
-$addinManifest.version = $Version
+$addinManifest['version'] = $Version
 [System.IO.File]::WriteAllText($addinManifestPath,
-    ($addinManifest | ConvertTo-Json -Depth 20), [System.Text.UTF8Encoding]::new($false))
+    (ConvertTo-Json -InputObject $addinManifest -Depth 20), [System.Text.UTF8Encoding]::new($false))
 Copy-Item -LiteralPath (Join-Path $fusionRoot 'LICENSE') -Destination (Join-Path $stageDir 'LICENSE-FUSION.txt')
 Copy-Item -LiteralPath (Join-Path $fusionRoot 'FUSION-EXCEPTION.md') -Destination $stageDir
 Copy-Item -LiteralPath (Join-Path $fusionRoot 'packaging\Fusion-setup.txt') -Destination $stageDir

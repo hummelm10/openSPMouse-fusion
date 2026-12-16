@@ -14,6 +14,15 @@ function Assert-CommandSuccess([string] $description) {
     if ($LASTEXITCODE -ne 0) { throw "$description failed (exit $LASTEXITCODE)." }
 }
 
+function ConvertFrom-AddInManifest([string]$jsonText) {
+    if ($PSVersionTable.PSVersion.Major -ge 6) {
+        return ConvertFrom-Json -InputObject $jsonText -AsHashtable
+    }
+    Add-Type -AssemblyName System.Web.Extensions
+    $serializer = New-Object System.Web.Script.Serialization.JavaScriptSerializer
+    return $serializer.DeserializeObject($jsonText)
+}
+
 $visibility = (& gh repo view $repoName --json visibility --jq '.visibility')
 Assert-CommandSuccess 'GitHub visibility check'
 if ($visibility.Trim() -ne 'PRIVATE') {
@@ -80,13 +89,13 @@ foreach ($sourceFile in $trackedAddinFiles) {
     Copy-Item -LiteralPath (Join-Path $fusionRoot $sourceFile) -Destination $destination
 }
 $addinManifestPath = Join-Path $addinOutput 'OpenSPMouseFusion\OpenSPMouseFusion.manifest'
-$addinManifest = Get-Content -LiteralPath $addinManifestPath -Raw | ConvertFrom-Json
-if ($addinManifest.type -ne 'addin' -or $addinManifest.runOnStartup -ne $true) {
+$addinManifest = ConvertFrom-AddInManifest (Get-Content -LiteralPath $addinManifestPath -Raw)
+if ($addinManifest['type'] -ne 'addin' -or $addinManifest['runOnStartup'] -ne $true) {
     throw 'The Fusion add-in manifest is not the expected startup add-in.'
 }
-$addinManifest.version = $Version
+$addinManifest['version'] = $Version
 [System.IO.File]::WriteAllText($addinManifestPath,
-    ($addinManifest | ConvertTo-Json -Depth 20),
+    (ConvertTo-Json -InputObject $addinManifest -Depth 20),
     [System.Text.UTF8Encoding]::new($false))
 Copy-Item -LiteralPath (Join-Path $coreRoot 'docs/setup.md') -Destination (Join-Path $stage 'SETUP.md')
 Copy-Item -LiteralPath (Join-Path $coreRoot 'docs/winusb-setup.md') -Destination (Join-Path $stage 'WINUSB-SETUP.md')

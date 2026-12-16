@@ -63,6 +63,15 @@ function Assert-Hash([string]$path, [string]$expected) {
     if ($actual -ne $expected) { throw "SHA-256 mismatch: $path" }
 }
 
+function ConvertFrom-AddInManifest([string]$jsonText) {
+    if ($PSVersionTable.PSVersion.Major -ge 6) {
+        return ConvertFrom-Json -InputObject $jsonText -AsHashtable
+    }
+    Add-Type -AssemblyName System.Web.Extensions
+    $serializer = New-Object System.Web.Script.Serialization.JavaScriptSerializer
+    return $serializer.DeserializeObject($jsonText)
+}
+
 function Get-Release {
     $json = & gh api "repos/$repoName/releases/tags/$tag"
     if ($LASTEXITCODE -ne 0 -or -not $json) { throw "Cannot inspect release $tag." }
@@ -128,10 +137,10 @@ try {
     $addinEntry = @($zip.Entries | Where-Object FullName -eq 'OpenSPMouseFusion/OpenSPMouseFusion.manifest')
     if ($addinEntry.Count -ne 1) { throw 'Fusion ZIP has no unique add-in manifest.' }
     $addinReader = [System.IO.StreamReader]::new($addinEntry[0].Open())
-    try { $addinManifest = $addinReader.ReadToEnd() | ConvertFrom-Json }
+    try { $addinManifest = ConvertFrom-AddInManifest ($addinReader.ReadToEnd()) }
     finally { $addinReader.Dispose() }
-    if ($addinManifest.version -ne $Version -or $addinManifest.type -ne 'addin' -or
-        $addinManifest.runOnStartup -ne $true) {
+    if ($addinManifest['version'] -ne $Version -or $addinManifest['type'] -ne 'addin' -or
+        $addinManifest['runOnStartup'] -ne $true) {
         throw 'Fusion add-in manifest does not match the packaged version and startup behavior.'
     }
 }
