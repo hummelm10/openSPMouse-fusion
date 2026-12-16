@@ -13,11 +13,13 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+if ($Publish) {
+    throw 'Combined OpenSPMouse Personal builds are local-only. Do not publish the combined installer or ZIP to GitHub Releases. Use Build-PersonalInstaller.ps1 for a local build.'
+}
 $fusionRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $coreRoot = (Resolve-Path (Join-Path $fusionRoot '..')).Path
 $repoName = 'hummelm10/openSPMouse-fusion'
 $coreRepoName = 'hummelm10/openSPMouse'
-$tag = "personal-v$Version"
 $artifactsRoot = Join-Path $fusionRoot 'artifacts'
 $archive = Join-Path $artifactsRoot "OpenSPMouse-$Version-personal-win-x64.zip"
 $installer = Join-Path $artifactsRoot "installer\OpenSPMouse-$Version-personal-win-x64.exe"
@@ -64,23 +66,6 @@ function Get-CleanPushedHead([string]$path) {
         throw "Refusing to publish: HEAD is not pushed to origin/main at $path."
     }
     return $head.Trim()
-}
-
-function Assert-RemoteTag([string]$expectedCommit) {
-    $tagLines = @(& git -C $fusionRoot ls-remote --tags origin "refs/tags/$tag" "refs/tags/$tag^{}")
-    if ($LASTEXITCODE -ne 0 -or $tagLines.Count -eq 0) {
-        throw "The remote tag $tag must exist before publication."
-    }
-    $peeled = @($tagLines | Where-Object { $_ -match "\srefs/tags/$([regex]::Escape($tag))\^\{\}$" })
-    $direct = @($tagLines | Where-Object { $_ -match "\srefs/tags/$([regex]::Escape($tag))$" })
-    $chosen = if ($peeled.Count -eq 1) { $peeled[0] } elseif ($direct.Count -eq 1) { $direct[0] } else { $null }
-    if (-not $chosen -or -not ($chosen -match '^([0-9a-fA-F]{40})\s+refs/tags/')) {
-        throw "Cannot resolve remote tag $tag to a commit."
-    }
-    $tagCommit = $Matches[1]
-    if ($tagCommit -ne $expectedCommit) {
-        throw "Remote tag $tag does not point to the Fusion commit in the manifests."
-    }
 }
 
 function Assert-Hash([string]$path, [string]$expected, [string]$description) {
@@ -143,33 +128,6 @@ function Read-ZipBuildManifest([string]$path) {
     }
 }
 
-function Get-ReleaseFromGitHub {
-    # GitHub's release-by-tag API returns 404 while a release is still draft.
-    $json = (& gh api "repos/$repoName/releases?per_page=100")
-    if ($LASTEXITCODE -ne 0 -or -not $json) {
-        throw "Cannot inspect GitHub release $tag."
-    }
-    $matches = @((($json -join "`n") | ConvertFrom-Json) |
-        Where-Object tag_name -eq $tag)
-    if ($matches.Count -ne 1) { throw "Cannot find a unique release for $tag." }
-    return $matches[0]
-}
-
-function Assert-ReleaseAssets($release, $expectedAssets) {
-    if ($release.tag_name -ne $tag -or @($release.assets).Count -ne $expectedAssets.Count) {
-        throw "Release $tag has an unexpected tag or asset count."
-    }
-    foreach ($asset in $expectedAssets) {
-        $name = Split-Path $asset.Path -Leaf
-        $matches = @($release.assets | Where-Object { $_.name -eq $name })
-        if ($matches.Count -ne 1 -or $matches[0].state -ne 'uploaded' -or
-            $matches[0].size -ne (Get-Item -LiteralPath $asset.Path).Length -or
-            $matches[0].digest -ne "sha256:$($asset.Hash.ToLowerInvariant())") {
-            throw "Uploaded asset $name has a missing or mismatched size/digest. Release remains a draft."
-        }
-    }
-}
-
 if (-not (Get-Command gh -ErrorAction SilentlyContinue) -or
     -not (Get-Command git -ErrorAction SilentlyContinue)) {
     throw 'Git and GitHub CLI (gh) are required.'
@@ -207,93 +165,11 @@ if ($sidecar.installerSha256 -ne $ExpectedInstallerSha256 -or
 $installerHash = Assert-Hash $installer $ExpectedInstallerSha256 'Installer'
 $archiveHash = Assert-Hash $archive $ExpectedArchiveSha256 'Archive'
 $sidecarHash = (Get-FileHash -LiteralPath $sidecarPath -Algorithm SHA256).Hash
-Assert-RemoteTag $fusionHead
 
-Write-Host "Validated existing private artifacts for $tag."
+Write-Host "Validated local combined artifacts for $Version."
 Write-Host "Core commit: $coreHead"
 Write-Host "Fusion commit: $fusionHead"
 Write-Host "Installer SHA-256: $installerHash"
 Write-Host "Archive SHA-256: $archiveHash"
 Write-Host "Sidecar SHA-256: $sidecarHash"
-if (-not $Publish) {
-    Write-Host 'No release was created. Pass -Publish after local installation and testing.'
-    return
-}
-
-$existing = (& gh release view $tag --repo $repoName --json id --jq '.id' 2>&1)
-if ($LASTEXITCODE -eq 0) {
-    throw "Release $tag already exists. Refusing to replace its assets."
-}
-if (($existing -join "`n") -notmatch 'release not found') {
-    throw "Cannot establish whether release $tag already exists."
-}
-
-# Recheck immediately before creating a private draft. A failure leaves no published release.
-Assert-PrivateRepository
-Assert-Origin $fusionRoot $repoName
-if ((Get-CleanPushedHead $coreRoot) -ne $coreHead -or
-    (Get-CleanPushedHead $fusionRoot) -ne $fusionHead) {
-    throw 'A source revision changed after artifact validation.'
-}
-Assert-RemoteTag $fusionHead
-Assert-Hash $installer $installerHash 'Installer' | Out-Null
-Assert-Hash $archive $archiveHash 'Archive' | Out-Null
-Assert-Hash $sidecarPath $sidecarHash 'Sidecar' | Out-Null
-
-$notesPath = Join-Path $artifactsRoot "installer\release-notes-$Version.txt"
-@(
-    "OpenSPMouse personal release $Version",
-    '',
-    "Core commit: $coreHead",
-    "Fusion add-in commit: $fusionHead",
-    "Installer SHA-256: $installerHash",
-    "Archive SHA-256: $archiveHash",
-    '',
-    'Private personal build with the desktop app and Autodesk Fusion add-in.',
-    'The bundled Akeo-signed Zadig utility still requires guided MI_00 selection and administrator approval.',
-    'Windows 10 and clean-machine installer validation are pending.'
-) | Set-Content -LiteralPath $notesPath -Encoding utf8
-
-& gh release create $tag --repo $repoName --title "OpenSPMouse $Version" `
-    --notes-file $notesPath --draft --prerelease --latest=false --verify-tag
-if ($LASTEXITCODE -ne 0) {
-    throw 'Could not create the private draft release.'
-}
-
-& gh release upload $tag $archive $installer $sidecarPath --repo $repoName
-if ($LASTEXITCODE -ne 0) {
-    throw "Asset upload failed. Release $tag remains a draft; inspect it before retrying."
-}
-
-$release = Get-ReleaseFromGitHub
-if ($release.draft -ne $true -or $release.prerelease -ne $true) {
-    throw "Release $tag is not a draft prerelease; inspect it before proceeding."
-}
-$expectedAssets = @(
-    @{ Path = $archive; Hash = $archiveHash },
-    @{ Path = $installer; Hash = $installerHash },
-    @{ Path = $sidecarPath; Hash = $sidecarHash }
-)
-Assert-ReleaseAssets $release $expectedAssets
-
-Assert-PrivateRepository
-Assert-Origin $fusionRoot $repoName
-Assert-RemoteTag $fusionHead
-Assert-Hash $installer $installerHash 'Installer' | Out-Null
-Assert-Hash $archive $archiveHash 'Archive' | Out-Null
-Assert-Hash $sidecarPath $sidecarHash 'Sidecar' | Out-Null
-$release = Get-ReleaseFromGitHub
-if ($release.draft -ne $true -or $release.prerelease -ne $true) {
-    throw "Release $tag changed before publication; inspect the draft."
-}
-Assert-ReleaseAssets $release $expectedAssets
-& gh release edit $tag --repo $repoName --draft=false
-if ($LASTEXITCODE -ne 0) {
-    throw "Assets verified but release $tag could not be published; it remains a draft."
-}
-$published = Get-ReleaseFromGitHub
-if ($published.draft -ne $false -or $published.prerelease -ne $true) {
-    throw "Release $tag needs inspection after publication."
-}
-Assert-ReleaseAssets $published $expectedAssets
-Write-Host "Published verified private prerelease $tag."
+Write-Host 'Combined builds are local-only; no GitHub release was created.'

@@ -11,7 +11,7 @@ The add-in is GPL-3.0-only with the additional permission in [FUSION-EXCEPTION.m
 
 ## Personal installation
 
-For a single app-and-add-in installer built from clean, pushed commits, follow [the private release instructions](RELEASE.md#combined-personal-installer). A [separate Fusion-only installer](RELEASE.md#fusion-only-installer-and-prerelease) is available for testing the add-in independently; it requires a matching OpenSPMouse desktop build. Use one installer variant at a time. The steps below also work with the ZIP bundle or a custom Fusion add-in folder.
+For a single app-and-add-in installer built from clean, pushed commits, follow [the local combined build instructions](RELEASE.md#local-combined-personal-installer). Keep the combined installer local and out of GitHub Releases. A [separate Fusion-only installer](RELEASE.md#fusion-only-installer-and-prerelease) can be published as a private prerelease; it requires a matching OpenSPMouse desktop build. Use one installer variant at a time. The steps below also work with the ZIP bundle or a custom Fusion add-in folder.
 
 1. Run the OpenSPMouse desktop app from the matching personal bundle.
 2. Copy `OpenSPMouseFusion/` into `%APPDATA%\Autodesk\Autodesk Fusion 360\API\AddIns\` (or the `Autodesk Fusion\API\AddIns` folder used by newer Fusion installs).
