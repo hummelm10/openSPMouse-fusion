@@ -254,7 +254,7 @@ $notesPath = Join-Path $artifactsRoot "installer\release-notes-$Version.txt"
     'Windows 10 and clean-machine installer validation are pending.'
 ) | Set-Content -LiteralPath $notesPath -Encoding utf8
 
-& gh release create $tag --repo $repoName --title "OpenSPMouse $Version (personal)" `
+& gh release create $tag --repo $repoName --title "OpenSPMouse $Version" `
     --notes-file $notesPath --draft --prerelease --latest=false --verify-tag
 if ($LASTEXITCODE -ne 0) {
     throw 'Could not create the private draft release.'

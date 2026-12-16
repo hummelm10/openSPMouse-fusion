@@ -169,11 +169,11 @@ begin
     Result := False;
     Exit;
   end;
-  if MsgBox('Remove the SpacePilot Pro LCD WinUSB package before uninstalling OpenSPMouse Personal? The helper verifies the exact MI_00 device and asks again before removing a driver. Choose No to keep the current binding.',
+  if MsgBox('Remove the SpacePilot Pro LCD WinUSB package before uninstalling OpenSPMouse Personal? The helper verifies the exact MI_00 device and may request administrator approval. Choose No to keep the current binding.',
       mbConfirmation, MB_YESNO) = IDYES then
   begin
     ScriptPath := ExpandConstant('{app}\lcd-setup\SpacePilotPro-LcdSetup.ps1');
-    Params := '-NoProfile -ExecutionPolicy Bypass -File "' + ScriptPath + '" -Action Remove';
+    Params := '-NoProfile -ExecutionPolicy Bypass -File "' + ScriptPath + '" -Action Remove -ConfirmedByUninstaller';
     if not Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
         Params, '', SW_SHOWNORMAL, ewWaitUntilTerminated, ResultCode) or
         (ResultCode <> 0) then
