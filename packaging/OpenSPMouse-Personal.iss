@@ -43,7 +43,7 @@ Name: "{group}\Configure SpacePilot Pro LCD"; Filename: "{sys}\WindowsPowerShell
 Name: "{group}\Restore SpacePilot Pro LCD driver"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -NoExit -ExecutionPolicy Bypass -File ""{app}\lcd-setup\SpacePilotPro-LcdSetup.ps1"" -Action Remove"
 
 [Run]
-Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -NoExit -ExecutionPolicy Bypass -File ""{app}\lcd-setup\SpacePilotPro-LcdSetup.ps1"" -Action Guide"; Description: "Configure SpacePilot Pro LCD (guided WinUSB setup)"; Flags: postinstall skipifsilent unchecked nowait
+Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -NoExit -ExecutionPolicy Bypass -File ""{app}\lcd-setup\SpacePilotPro-LcdSetup.ps1"" -Action Guide"; Description: "Configure SpacePilot Pro LCD (guided WinUSB setup)"; Flags: postinstall skipifsilent nowait
 
 [Registry]
 Root: HKCU; Subkey: "Software\OpenSPMouse Personal"; ValueType: string; ValueName: "FusionAddInDir"; ValueData: "{code:GetFusionAddInDir}"; Flags: uninsdeletevalue
