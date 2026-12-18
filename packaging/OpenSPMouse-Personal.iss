@@ -56,10 +56,39 @@ Type: dirifempty; Name: "{localappdata}\OpenSPMouse\driver-state"; Check: Should
 Type: dirifempty; Name: "{localappdata}\OpenSPMouse"; Check: ShouldDeleteDriverState
 
 [Code]
+const
+  FusionProbeScript = '$ErrorActionPreference=''Stop''; try { if (@(Get-Process | Where-Object { $_.ProcessName -eq ''Fusion360'' }).Count -gt 0) { exit 9 } else { exit 0 } } catch { exit 20 }';
+
 var
   DeleteProfilesAfterUninstall: Boolean;
   AddInDirForUninstall: String;
   LcdRemovalSucceeded: Boolean;
+
+function RequireFusionClosed(Operation: String): Boolean;
+var
+  ProbeCode: Integer;
+begin
+  Result := False;
+  ProbeCode := -1;
+  if not Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+      '-NoProfile -NonInteractive -Command "' + FusionProbeScript + '"',
+      '', SW_HIDE, ewWaitUntilTerminated, ProbeCode) then
+  begin
+    MsgBox('OpenSPMouse could not check whether Autodesk Fusion is running (Windows error ' + IntToStr(ProbeCode) + '). No add-in files were changed. Please retry.', mbError, MB_OK);
+    Exit;
+  end;
+  if ProbeCode = 9 then
+  begin
+    MsgBox('Close Autodesk Fusion before ' + Operation + ' the add-in, then retry. The add-in files must not change while Fusion is running.', mbError, MB_OK);
+    Exit;
+  end;
+  if ProbeCode <> 0 then
+  begin
+    MsgBox('OpenSPMouse could not verify that Autodesk Fusion is closed (process check exit code ' + IntToStr(ProbeCode) + '). No add-in files were changed. Please retry.', mbError, MB_OK);
+    Exit;
+  end;
+  Result := True;
+end;
 
 function ShouldDeleteDriverState(): Boolean;
 begin
@@ -111,7 +140,6 @@ function InitializeSetup(): Boolean;
 var
   PluginUninstallKey, CoreUninstallKey, PersonalUninstallKey: String;
   OwnedDir: String;
-  ProcessCheckCode: Integer;
 begin
   PluginUninstallKey := 'Software\Microsoft\Windows\CurrentVersion\Uninstall\OpenSPMouse.FusionAddIn_is1';
   CoreUninstallKey := 'Software\Microsoft\Windows\CurrentVersion\Uninstall\OpenSPMouse.SpacePilotPro_is1';
@@ -137,38 +165,24 @@ begin
     Result := False;
   end;
   if not Result then Exit;
-  if Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
-      '-NoProfile -Command "if (Get-Process -Name Fusion360 -ErrorAction SilentlyContinue) { exit 9 } else { exit 0 }"',
-      '', SW_HIDE, ewWaitUntilTerminated, ProcessCheckCode) and
-      (ProcessCheckCode = 9) then
-  begin
-    MsgBox('Close Autodesk Fusion before installing OpenSPMouse Personal, then run setup again. The add-in files must not change while Fusion is running.',
-      mbError, MB_OK);
-    Result := False;
-  end;
+  Result := RequireFusionClosed('installing');
 end;
 
 function InitializeUninstall(): Boolean;
 var
   ResultCode: Integer;
   ScriptPath, Params: String;
-  ProcessCheckCode: Integer;
 begin
   Result := True;
   DeleteProfilesAfterUninstall := False;
   LcdRemovalSucceeded := False;
   RegQueryStringValue(HKCU, 'Software\OpenSPMouse Personal', 'FusionAddInDir', AddInDirForUninstall);
-  if UninstallSilent then Exit;
-  if Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
-      '-NoProfile -Command "if (Get-Process -Name Fusion360 -ErrorAction SilentlyContinue) { exit 9 } else { exit 0 }"',
-      '', SW_HIDE, ewWaitUntilTerminated, ProcessCheckCode) and
-      (ProcessCheckCode = 9) then
+  if not RequireFusionClosed('uninstalling') then
   begin
-    MsgBox('Close Autodesk Fusion before uninstalling OpenSPMouse Personal, then run the uninstaller again. The add-in files must not be deleted while Fusion is running.',
-      mbError, MB_OK);
     Result := False;
     Exit;
   end;
+  if UninstallSilent then Exit;
   if MsgBox('Remove the SpacePilot Pro LCD WinUSB package before uninstalling OpenSPMouse Personal? The helper verifies the exact MI_00 device and may request administrator approval. Choose No to keep the current binding.',
       mbConfirmation, MB_YESNO) = IDYES then
   begin

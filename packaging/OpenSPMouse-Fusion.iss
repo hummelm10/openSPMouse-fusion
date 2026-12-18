@@ -39,6 +39,35 @@ Type: filesandordirs; Name: "{app}\__pycache__"
 Type: files; Name: "{app}\OpenSPMouseFusion.worker.log"
 
 [Code]
+const
+  FusionProbeScript = '$ErrorActionPreference=''Stop''; try { if (@(Get-Process | Where-Object { $_.ProcessName -eq ''Fusion360'' }).Count -gt 0) { exit 9 } else { exit 0 } } catch { exit 20 }';
+
+function RequireFusionClosed(Operation: String): Boolean;
+var
+  ProbeCode: Integer;
+begin
+  Result := False;
+  ProbeCode := -1;
+  if not Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+      '-NoProfile -NonInteractive -Command "' + FusionProbeScript + '"',
+      '', SW_HIDE, ewWaitUntilTerminated, ProbeCode) then
+  begin
+    MsgBox('OpenSPMouse could not check whether Autodesk Fusion is running (Windows error ' + IntToStr(ProbeCode) + '). No add-in files were changed. Please retry.', mbError, MB_OK);
+    Exit;
+  end;
+  if ProbeCode = 9 then
+  begin
+    MsgBox('Close Autodesk Fusion before ' + Operation + ' the add-in, then retry. The add-in files must not change while Fusion is running.', mbError, MB_OK);
+    Exit;
+  end;
+  if ProbeCode <> 0 then
+  begin
+    MsgBox('OpenSPMouse could not verify that Autodesk Fusion is closed (process check exit code ' + IntToStr(ProbeCode) + '). No add-in files were changed. Please retry.', mbError, MB_OK);
+    Exit;
+  end;
+  Result := True;
+end;
+
 function GetFusionAddInDir(Param: String): String;
 var
   ModernBase, LegacyBase, OwnKey, ExistingDir: String;
@@ -87,7 +116,6 @@ end;
 function InitializeSetup(): Boolean;
 var
   CombinedKey, OwnKey, OwnedDir: String;
-  ProcessCheckCode: Integer;
 begin
   Result := False;
   CombinedKey := 'Software\Microsoft\Windows\CurrentVersion\Uninstall\OpenSPMouse.PersonalFusion_is1';
@@ -107,28 +135,10 @@ begin
     MsgBox('An unmanaged OpenSPMouseFusion folder exists in one of Fusion''s standard AddIns locations. Back up and move every folder not owned by this installer out of both the Autodesk Fusion and Autodesk Fusion 360 AddIns folders before installing.', mbError, MB_OK);
     Exit;
   end;
-  if Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
-      '-NoProfile -Command "if (Get-Process -Name Fusion360 -ErrorAction SilentlyContinue) { exit 9 } else { exit 0 }"',
-      '', SW_HIDE, ewWaitUntilTerminated, ProcessCheckCode) and
-      (ProcessCheckCode = 9) then
-  begin
-    MsgBox('Close Autodesk Fusion before installing the add-in, then run setup again. The add-in files must not change while Fusion is running.', mbError, MB_OK);
-    Exit;
-  end;
-  Result := True;
+  Result := RequireFusionClosed('installing');
 end;
 
 function InitializeUninstall(): Boolean;
-var
-  ProcessCheckCode: Integer;
 begin
-  Result := True;
-  if Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
-      '-NoProfile -Command "if (Get-Process -Name Fusion360 -ErrorAction SilentlyContinue) { exit 9 } else { exit 0 }"',
-      '', SW_HIDE, ewWaitUntilTerminated, ProcessCheckCode) and
-      (ProcessCheckCode = 9) then
-  begin
-    MsgBox('Close Autodesk Fusion before uninstalling this add-in, then run the uninstaller again.', mbError, MB_OK);
-    Result := False;
-  end;
+  Result := RequireFusionClosed('uninstalling');
 end;
