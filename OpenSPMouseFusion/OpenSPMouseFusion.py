@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only WITH OpenSPMouse-Fusion-exception
-"""Personal OpenSPMouse adapter. No Autodesk or 3Dconnexion source is bundled."""
+"""OpenSPMouse Fusion adapter. No Autodesk or 3Dconnexion source is bundled."""
 
 import importlib
 import json

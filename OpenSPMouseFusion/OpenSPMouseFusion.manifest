@@ -3,7 +3,7 @@
   "type": "addin",
   "id": "",
   "author": "OpenSPMouse contributors",
-  "description": { "": "Private SpacePilot Pro navigation adapter for OpenSPMouse" },
+  "description": { "": "SpacePilot Pro navigation adapter for OpenSPMouse" },
   "version": "0.1.0-preview.1",
   "runOnStartup": true,
   "supportedOS": "windows",
