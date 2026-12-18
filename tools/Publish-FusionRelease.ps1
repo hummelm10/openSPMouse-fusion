@@ -9,6 +9,8 @@ param(
     [Parameter(Mandatory = $true)]
     [ValidatePattern('^[0-9a-fA-F]{64}$')]
     [string]$ExpectedArchiveSha256,
+    [ValidateSet('Pending', 'Verified')]
+    [string]$InstallVerificationStatus,
     [switch]$Publish
 )
 
@@ -21,15 +23,16 @@ $installer = Join-Path $artifactsRoot "installer\OpenSPMouseFusion-$Version-win-
 $archive = Join-Path $artifactsRoot "OpenSPMouseFusion-$Version-win-x64.zip"
 $sidecarPath = Join-Path $artifactsRoot "installer\OpenSPMouseFusion-$Version-manifest.json"
 
-function Assert-PrivateOrigin {
+function Assert-ExpectedOrigin {
     $remoteUrl = (& git -C $fusionRoot remote get-url origin)
     if ($LASTEXITCODE -ne 0 -or $remoteUrl.Trim() -notmatch
         '^(?:https://(?:[^/@]+@)?github\.com/|ssh://git@github\.com(?::22)?/|git@github\.com:)hummelm10/openSPMouse-fusion(?:\.git)?/?$') {
         throw 'Refusing to release: unexpected Fusion Git origin.'
     }
     $visibility = (& gh repo view $repoName --json visibility --jq '.visibility')
-    if ($LASTEXITCODE -ne 0 -or $visibility.Trim() -ne 'PRIVATE') {
-        throw "Refusing to release: $repoName is not confirmed private."
+    $visibilityValue = ([string]($visibility -join '')).Trim().ToUpperInvariant()
+    if ($LASTEXITCODE -ne 0 -or $visibilityValue -notin @('PRIVATE', 'PUBLIC')) {
+        throw "Refusing to release: $repoName visibility is not confirmed PUBLIC or PRIVATE."
     }
 }
 
@@ -102,7 +105,7 @@ if (-not (Get-Command git -ErrorAction SilentlyContinue) -or
     -not (Get-Command gh -ErrorAction SilentlyContinue)) {
     throw 'Git and GitHub CLI are required.'
 }
-Assert-PrivateOrigin
+Assert-ExpectedOrigin
 $head = Get-CleanPushedHead
 $sidecar = Get-Content -LiteralPath $sidecarPath -Raw | ConvertFrom-Json
 $matchingCoreVersion = [string]$sidecar.matchingCoreVersion
@@ -153,15 +156,18 @@ try {
 }
 finally { $zip.Dispose() }
 Assert-RemoteTag $head
-Write-Host "Validated private Fusion add-in artifacts for $tag at $head."
+Write-Host "Validated Fusion add-in artifacts for $tag at $head."
 if (-not $Publish) { return }
+if (-not $InstallVerificationStatus) {
+    throw 'Specify -InstallVerificationStatus Pending or Verified before publishing.'
+}
 
 $existing = & gh release view $tag --repo $repoName --json id --jq '.id' 2>&1
 if ($LASTEXITCODE -eq 0) { throw "Release $tag already exists; refusing replacement." }
 if (($existing -join "`n") -notmatch 'release not found') {
     throw "Cannot establish that release $tag is absent."
 }
-Assert-PrivateOrigin
+Assert-ExpectedOrigin
 if ((Get-CleanPushedHead) -ne $head) { throw 'Fusion HEAD changed during release validation.' }
 Assert-RemoteTag $head
 Assert-Hash $installer $ExpectedInstallerSha256
@@ -169,25 +175,25 @@ Assert-Hash $archive $ExpectedArchiveSha256
 
 $notesPath = Join-Path $artifactsRoot "installer\fusion-release-notes-$Version.txt"
 @(
-    "OpenSPMouse Fusion add-in $Version (private preview)", '',
+    "OpenSPMouse Fusion add-in $Version (preview)", '',
     "Fusion commit: $head", "Matching desktop version: $matchingCoreVersion", '',
     'This installer contains only the Fusion add-in. Install the matching OpenSPMouse desktop build separately.',
-    'Clean-install verification is scheduled after this private prerelease.'
+    "Clean-install and rollback verification: $InstallVerificationStatus."
 ) | Set-Content -LiteralPath $notesPath -Encoding utf8
 & gh release create $tag --repo $repoName --title "OpenSPMouse Fusion $Version" `
     --notes-file $notesPath --draft --prerelease --latest=false --verify-tag
-if ($LASTEXITCODE -ne 0) { throw 'Could not create a private draft Fusion release.' }
+if ($LASTEXITCODE -ne 0) { throw 'Could not create a draft Fusion release.' }
 $paths = @($archive, $installer, $sidecarPath)
 & gh release upload $tag $paths --repo $repoName
 if ($LASTEXITCODE -ne 0) { throw "Asset upload failed; $tag remains a draft." }
 $release = Get-Release
 if (-not $release.draft -or -not $release.prerelease) { throw 'Draft prerelease state is incorrect.' }
 Assert-Assets $release $paths
-Assert-PrivateOrigin
+Assert-ExpectedOrigin
 Assert-RemoteTag $head
 & gh release edit $tag --repo $repoName --draft=false
 if ($LASTEXITCODE -ne 0) { throw "Verified release $tag remains a draft." }
 $published = Get-Release
 if ($published.draft -or -not $published.prerelease) { throw 'Fusion release publication needs inspection.' }
 Assert-Assets $published $paths
-Write-Host "Published private Fusion prerelease $tag."
+Write-Host "Published Fusion prerelease $tag."

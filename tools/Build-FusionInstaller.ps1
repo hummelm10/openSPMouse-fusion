@@ -23,15 +23,16 @@ foreach ($existing in @($archive, $installer, $sidecarPath)) {
     }
 }
 
-function Assert-PrivatePushedFusion {
+function Assert-ExpectedPushedFusion {
     $remoteUrl = (& git -C $fusionRoot remote get-url origin)
     if ($LASTEXITCODE -ne 0 -or $remoteUrl.Trim() -notmatch
         '^(?:https://(?:[^/@]+@)?github\.com/|ssh://git@github\.com(?::22)?/|git@github\.com:)hummelm10/openSPMouse-fusion(?:\.git)?/?$') {
-        throw 'Refusing to package: this is not the expected private Fusion checkout.'
+        throw 'Refusing to package: this is not the expected Fusion checkout.'
     }
     $visibility = (& gh repo view $repoName --json visibility --jq '.visibility')
-    if ($LASTEXITCODE -ne 0 -or $visibility.Trim() -ne 'PRIVATE') {
-        throw "Refusing to package: $repoName is not confirmed private."
+    $visibilityValue = ([string]($visibility -join '')).Trim().ToUpperInvariant()
+    if ($LASTEXITCODE -ne 0 -or $visibilityValue -notin @('PRIVATE', 'PUBLIC')) {
+        throw "Refusing to package: $repoName visibility is not confirmed PUBLIC or PRIVATE."
     }
     if (& git -C $fusionRoot status --porcelain) {
         throw 'Refusing to package: the Fusion checkout has uncommitted changes.'
@@ -55,9 +56,9 @@ function ConvertFrom-AddInManifest([string]$jsonText) {
 
 if (-not (Get-Command git -ErrorAction SilentlyContinue) -or
     -not (Get-Command gh -ErrorAction SilentlyContinue)) {
-    throw 'Git and GitHub CLI are required for private-release checks.'
+    throw 'Git and GitHub CLI are required for release checks.'
 }
-$fusionCommit = Assert-PrivatePushedFusion
+$fusionCommit = Assert-ExpectedPushedFusion
 
 if (-not $IsccPath) {
     $compiler = Get-Command ISCC.exe -ErrorAction SilentlyContinue
@@ -120,7 +121,7 @@ $manifestPath = Join-Path $stageDir 'build-manifest.json'
 $manifest | ConvertTo-Json | Set-Content -LiteralPath $manifestPath -Encoding utf8
 Compress-Archive -Path (Join-Path $stageDir '*') -DestinationPath $archive -Force
 
-$fusionCommitAfterStage = Assert-PrivatePushedFusion
+$fusionCommitAfterStage = Assert-ExpectedPushedFusion
 if ($fusionCommitAfterStage -ne $fusionCommit) { throw 'Fusion source changed during packaging.' }
 & $IsccPath /Qp "/DAppVersion=$Version" "/DStageDir=$stageDir" $installerScript
 if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE." }
