@@ -14,6 +14,8 @@ python -m unittest discover -s tests -q
 
 The offline tests cover camera behavior, context and tool mapping, and the Fusion installer process guard. They do not prove that Fusion starts a command in a live workspace. For a live check, use a disposable Fusion document and the [core verification checklist](https://github.com/hummelm10/openSPMouse/blob/main/docs/fusion-verification.md). Test cap motion, LCD page, tap and hold, view changes, add-in reconnect, and a sustained responsive session with the intended installed core/Fusion version pair. Record the two commits and installer hashes.
 
+The private repository's [Windows CI workflow](../.github/workflows/test.yml) runs the same offline test command on pushes and pull requests. It does not install Fusion, launch an installer, access the SpacePilot, or publish a release. A green run is a source check; the live acceptance checks above still apply.
+
 ## Context diagnostics
 
 Use [FusionToolbarCatalog](../tools/FusionToolbarCatalog/README.md) to list available toolbar/workspace IDs without executing tools. For a contextual environment such as Form, create an empty `%LOCALAPPDATA%\OpenSPMouse\enable-fusion-context-probe` file before reloading the add-in. It then writes only workspace, toolbar, edit-object, and command IDs plus Form-tab visibility flags to `%LOCALAPPDATA%\OpenSPMouse\fusion-context-probe.json`. It keeps at most 64 state changes and writes them off Fusion's main thread. Remove the marker and reload the add-in to turn the probe off. The diagnostic is off by default.
