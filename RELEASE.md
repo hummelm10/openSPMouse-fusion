@@ -2,7 +2,7 @@
 
 The private `hummelm10/openSPMouse-fusion` repository holds the Fusion add-in and local combined build tooling. The core lives in the separate `hummelm10/openSPMouse` repository and can be public independently. Only the standalone Fusion add-in may be published as a prerelease in this private repository. **Keep combined desktop-and-Fusion installers and ZIPs local; never attach them to GitHub Releases.** The core repository ignores this checkout as `fusion-private/`.
 
-End-user steps are in the [Fusion installation guide](docs/INSTALL.md). The existing Fusion preview.5 manifest names core preview.8, while the core Fusion bridge is source-identical through preview.15. A final live preview.15/preview.5 pair check remains pending. The next candidate below records core preview.15 explicitly; these commands do not imply that candidate has been released or physically verified.
+End-user steps are in the [Fusion installation guide](docs/INSTALL.md). The existing Fusion preview.5 manifest names core preview.8, while the core Fusion bridge is source-identical through preview.15. A final live preview.15/preview.5 pair check remains pending. The next candidate below records the upcoming core preview.16 explicitly; these commands do not imply that either new candidate has been released or physically verified.
 
 For an archive without an installer, commit and push both repositories, then run from PowerShell:
 
@@ -46,10 +46,10 @@ The local-only combined installer still bundles the verified, Akeo-signed Zadig 
 
 This second installer contains the Fusion add-in, its license, and a build manifest. It does not install the OpenSPMouse desktop app or change USB drivers. Uninstall the combined personal package before installing the Fusion-only package, or uninstall the Fusion-only package before installing the combined one; both manage the same add-in folder. Close Fusion before installation and reopen it afterward. [Autodesk documents the per-user add-in directory](https://help.autodesk.com/view/fusion360/ENU/?caas=caas%2Fsfdcarticles%2Fsfdcarticles%2FHow-to-install-an-ADD-IN-and-Script-in-Fusion-360.html).
 
-After committing and pushing this private repository, build the **next candidate** add-in installer and manual ZIP. The example pins it to the current core preview.15; change both versions if the candidate pair changes before packaging:
+After committing and pushing this private repository, build the **next candidate** add-in installer and manual ZIP. This preview.6 example pins the intended core preview.16; change both versions if the candidate pair changes before packaging:
 
 ```powershell
-.\tools\Build-FusionInstaller.ps1 -Version 0.1.0-preview.6 -CoreVersion 0.1.0-preview.15
+.\tools\Build-FusionInstaller.ps1 -Version 0.1.0-preview.6 -CoreVersion 0.1.0-preview.16
 ```
 
 The builder refuses a public Fusion repository, an unexpected Git origin, a dirty checkout, or a commit not pushed to `origin/main`. It stages only Git-tracked add-in source files, records the Fusion commit and the explicitly supplied matching desktop version, and writes EXE/ZIP hashes to an ignored sidecar. If `-CoreVersion` is omitted for an older same-version pair, it defaults to the Fusion version. Inspect the EXE and ZIP, record their hashes, and keep the exact files for the planned clean-install and uninstall test. The EXE uses the project icon for setup, uninstall, and Windows Programs and Features.

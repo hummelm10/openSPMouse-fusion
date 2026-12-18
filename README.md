@@ -9,7 +9,7 @@ OpenSPMouseFusion is an independently developed Autodesk Fusion add-in for the S
 
 ## Install and use
 
-Use the [separate core preview.15 installer](https://github.com/hummelm10/openSPMouse/releases/tag/v0.1.0-preview.15) and [Fusion add-in preview.5 installer](https://github.com/hummelm10/openSPMouse-fusion/releases/tag/fusion-v0.1.0-preview.5). The Fusion preview.5 manifest names core preview.8; the bridge protocol has not changed through core preview.15, but the final physical check of this installed pair remains pending. The next Fusion prerelease will record preview.15 explicitly. See the [installation, upgrade, uninstall, and troubleshooting guide](docs/INSTALL.md).
+The currently published private installers are [core preview.15](https://github.com/hummelm10/openSPMouse/releases/tag/v0.1.0-preview.15) and [Fusion add-in preview.5](https://github.com/hummelm10/openSPMouse-fusion/releases/tag/fusion-v0.1.0-preview.5). The Fusion preview.5 manifest names core preview.8; the bridge protocol has not changed through core preview.15, but the final physical check of this installed pair remains pending. The next Fusion prerelease, preview.6, will record the upcoming core preview.16 explicitly. Neither new candidate has been published or physically paired yet. See the [installation, upgrade, uninstall, and troubleshooting guide](docs/INSTALL.md).
 
 In Fusion, run **OpenSPMouseFusion** once from **Utilities → Scripts and Add-Ins**. Its manifest requests startup on later Fusion launches. OpenSPMouse reports when it connects. The add-in reconnects to the desktop's `127.0.0.1:39030` loopback bridge after an app restart. Keep the old 3DxWare Fusion integration stopped during testing to avoid duplicate navigation.
 

@@ -2,7 +2,7 @@
 
 OpenSPMouse has two separate Windows installers. The [core desktop installer](https://github.com/hummelm10/openSPMouse/releases/tag/v0.1.0-preview.15) supplies the SpacePilot input, LCD, profiles, and app. The [Fusion add-in installer](https://github.com/hummelm10/openSPMouse-fusion/releases/tag/fusion-v0.1.0-preview.5) supplies only the Fusion camera and command adapter. Both repositories and releases are private during the distribution review.
 
-The current Fusion preview.5 was packaged with `matchingCoreVersion` set to preview.8. The core Fusion wire protocol and integration manager are unchanged through preview.15, and the installed preview.5 source files match the tagged add-in. A final physical check of **core preview.15 + Fusion preview.5** is still pending. The next Fusion prerelease will record preview.15 as its intended core version; it has not been published yet.
+The current Fusion preview.5 was packaged with `matchingCoreVersion` set to preview.8. The core Fusion wire protocol and integration manager are unchanged through preview.15, and the installed preview.5 source files match the tagged add-in. A final physical check of **core preview.15 + Fusion preview.5** is still pending. The next Fusion prerelease, preview.6, will record the upcoming core preview.16 as its intended core version; neither new candidate has been published or physically paired yet.
 
 ## Install
 
