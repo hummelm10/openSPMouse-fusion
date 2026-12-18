@@ -2,6 +2,8 @@
 
 The private `hummelm10/openSPMouse-fusion` repository holds the Fusion add-in and local combined build tooling. The core lives in the separate `hummelm10/openSPMouse` repository and can be public independently. Only the standalone Fusion add-in may be published as a prerelease in this private repository. **Keep combined desktop-and-Fusion installers and ZIPs local; never attach them to GitHub Releases.** The core repository ignores this checkout as `fusion-private/`.
 
+End-user steps are in the [Fusion installation guide](docs/INSTALL.md). The existing Fusion preview.5 manifest names core preview.8, while the core Fusion bridge is source-identical through preview.15. A final live preview.15/preview.5 pair check remains pending. The next candidate below records core preview.15 explicitly; these commands do not imply that candidate has been released or physically verified.
+
 For an archive without an installer, commit and push both repositories, then run from PowerShell:
 
 ```powershell
@@ -38,36 +40,38 @@ $previewArchiveSha256 = 'PASTE_THE_PREVIEW_ZIP_SHA256'
 
 The validator checks private repository visibility, Git origins, clean and pushed core/Fusion commits, the ZIP build manifest, sidecar, and file hashes. Its legacy `-Publish` switch now fails immediately with a local-only message. Do not create a `personal-v*` release or upload combined artifacts manually.
 
-The combined installer bundles the verified, Akeo-signed Zadig 2.9 utility, its matching GPL source archive, and a helper that checks the exact `MI_00` child and Microsoft HID on `MI_01`. The user must still select `MI_00` in Zadig and approve its administrator prompt; Zadig generates a locally signed package and adds its certificate to Windows trust stores. The uninstaller offers a narrowly checked `MI_00` package removal path and a profile retention choice. It cannot offer fully automatic LCD driver setup until a retail-appropriate signed, interface-specific package passes clean-machine tests. Windows 10 and clean-machine installer validation are pending.
+The local-only combined installer still bundles the verified, Akeo-signed Zadig 2.9 utility, its matching GPL source archive, and a guided `MI_00` helper. It has not adopted the separate core preview.15 installer's one-step inbox WinUSB binding flow and must not be offered as an end-user release. The user must select `MI_00` in Zadig for this older local workflow; `MI_01` remains Microsoft HID. The combined uninstaller offers a narrowly checked `MI_00` rollback and a profile retention choice. Windows 10 and clean-machine validation remain pending.
 
 ## Fusion-only installer and prerelease
 
 This second installer contains the Fusion add-in, its license, and a build manifest. It does not install the OpenSPMouse desktop app or change USB drivers. Uninstall the combined personal package before installing the Fusion-only package, or uninstall the Fusion-only package before installing the combined one; both manage the same add-in folder. Close Fusion before installation and reopen it afterward. [Autodesk documents the per-user add-in directory](https://help.autodesk.com/view/fusion360/ENU/?caas=caas%2Fsfdcarticles%2Fsfdcarticles%2FHow-to-install-an-ADD-IN-and-Script-in-Fusion-360.html).
 
-After committing and pushing this private repository, build the add-in installer and manual ZIP:
+After committing and pushing this private repository, build the **next candidate** add-in installer and manual ZIP. The example pins it to the current core preview.15; change both versions if the candidate pair changes before packaging:
 
 ```powershell
-.\tools\Build-FusionInstaller.ps1 -Version 0.1.0-preview.5 -CoreVersion 0.1.0-preview.8
+.\tools\Build-FusionInstaller.ps1 -Version 0.1.0-preview.6 -CoreVersion 0.1.0-preview.15
 ```
 
 The builder refuses a public Fusion repository, an unexpected Git origin, a dirty checkout, or a commit not pushed to `origin/main`. It stages only Git-tracked add-in source files, records the Fusion commit and the explicitly supplied matching desktop version, and writes EXE/ZIP hashes to an ignored sidecar. If `-CoreVersion` is omitted for an older same-version pair, it defaults to the Fusion version. Inspect the EXE and ZIP, record their hashes, and keep the exact files for the planned clean-install and uninstall test. The EXE uses the project icon for setup, uninstall, and Windows Programs and Features.
 
-Tag the packaged Fusion commit and push the tag:
+After the build and review, tag that exact packaged Fusion commit and push the tag:
 
 ```powershell
-git tag fusion-v0.1.0-preview.5
-git push origin fusion-v0.1.0-preview.5
+git tag fusion-v0.1.0-preview.6
+git push origin fusion-v0.1.0-preview.6
 ```
 
 Then validate and publish the exact installer, ZIP, and sidecar as a **private prerelease**:
 
 ```powershell
-$installerHash = (Get-FileHash artifacts\installer\OpenSPMouseFusion-0.1.0-preview.5-win-x64.exe -Algorithm SHA256).Hash
-$archiveHash = (Get-FileHash artifacts\OpenSPMouseFusion-0.1.0-preview.5-win-x64.zip -Algorithm SHA256).Hash
-.\tools\Publish-FusionRelease.ps1 -Version 0.1.0-preview.5 `
+$installerHash = (Get-FileHash artifacts\installer\OpenSPMouseFusion-0.1.0-preview.6-win-x64.exe -Algorithm SHA256).Hash
+$archiveHash = (Get-FileHash artifacts\OpenSPMouseFusion-0.1.0-preview.6-win-x64.zip -Algorithm SHA256).Hash
+.\tools\Publish-FusionRelease.ps1 -Version 0.1.0-preview.6 `
     -ExpectedInstallerSha256 $installerHash -ExpectedArchiveSha256 $archiveHash
-.\tools\Publish-FusionRelease.ps1 -Version 0.1.0-preview.5 `
+.\tools\Publish-FusionRelease.ps1 -Version 0.1.0-preview.6 `
     -ExpectedInstallerSha256 $installerHash -ExpectedArchiveSha256 $archiveHash -Publish
 ```
 
 The publisher rechecks the private repository, pushed commit and tag, source and artifact manifests, hashes, and uploaded asset digests. It creates a draft first and publishes only after all three assets match. A prerelease made before clean-install testing must state that the installation and rollback checks are pending.
+
+Both Fusion installers call a hidden Windows PowerShell process probe before changing add-in files. Exit 0 means Fusion is closed; exit 9 means it is running; any other result, including a failure to launch the probe, stops setup or uninstall with a visible error. This guard requires no user typing. The separate installer never modifies core profiles, HID, or LCD bindings.

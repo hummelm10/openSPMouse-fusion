@@ -5,34 +5,19 @@
 
 # Fusion adapter
 
-Private, independently developed Autodesk Fusion add-in for personal OpenSPMouse builds. This repository contains no Autodesk or 3Dconnexion SDK code or assets.
+OpenSPMouseFusion is an independently developed Autodesk Fusion add-in for the SpacePilot Pro. The [core app](https://github.com/hummelm10/openSPMouse) reads the device and manages profiles and the LCD; this add-in applies six-axis motion and named commands inside Fusion. Both installers are currently private previews. This repository contains no Autodesk or 3Dconnexion SDK code or assets.
 
-The add-in is GPL-3.0-only with the additional permission in [FUSION-EXCEPTION.md](FUSION-EXCEPTION.md). The mirrored repo logo artwork is dedicated under [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/legalcode.en) to the extent a contributor holds copyright or related rights in it. It is kept separate from the OpenSPMouse core repository pending a public distribution review.
+## Install and use
 
-## Personal installation
+Use the [separate core preview.15 installer](https://github.com/hummelm10/openSPMouse/releases/tag/v0.1.0-preview.15) and [Fusion add-in preview.5 installer](https://github.com/hummelm10/openSPMouse-fusion/releases/tag/fusion-v0.1.0-preview.5). The Fusion preview.5 manifest names core preview.8; the bridge protocol has not changed through core preview.15, but the final physical check of this installed pair remains pending. The next Fusion prerelease will record preview.15 explicitly. See the [installation, upgrade, uninstall, and troubleshooting guide](docs/INSTALL.md).
 
-For a single app-and-add-in installer built from clean, pushed commits, follow [the local combined build instructions](RELEASE.md#local-combined-personal-installer). Keep the combined installer local and out of GitHub Releases. A [separate Fusion-only installer](RELEASE.md#fusion-only-installer-and-prerelease) can be published as a private prerelease; it requires a matching OpenSPMouse desktop build. Use one installer variant at a time. The steps below also work with the ZIP bundle or a custom Fusion add-in folder.
+In Fusion, run **OpenSPMouseFusion** once from **Utilities → Scripts and Add-Ins**. Its manifest requests startup on later Fusion launches. OpenSPMouse reports when it connects. The add-in reconnects to the desktop's `127.0.0.1:39030` loopback bridge after an app restart. Keep the old 3DxWare Fusion integration stopped during testing to avoid duplicate navigation.
 
-1. Run the OpenSPMouse desktop app from the matching personal bundle.
-2. Copy `OpenSPMouseFusion/` into `%APPDATA%\Autodesk\Autodesk Fusion 360\API\AddIns\` (or the `Autodesk Fusion\API\AddIns` folder used by newer Fusion installs).
-3. In Fusion, open **Utilities → Scripts and Add-Ins** and run **OpenSPMouseFusion** once. Its manifest requests automatic startup on later Fusion launches; check the dialog's startup toggle if your Fusion preference differs.
-4. Keep Fusion in the foreground and check that OpenSPMouse reports **Fusion add-in connected**. The add-in reconnects to `127.0.0.1:39030` if the desktop app restarts.
+The base view keys request Fit, Home, Front/Back, Left/Right, Top/Bottom, Isometric, and clockwise/counterclockwise 90° roll. Numbered keys start the named Fusion tools selected in OpenSPMouse. Design tabs and contextual editing environments change the LCD function page; the desktop action picker shows friendly command names and editable tap/hold icons. A command result confirms that Fusion accepted a command, while the visible tool or model remains the check for its outcome.
 
-Fusion may dismiss the Scripts and Add-Ins pane when **Run** is selected. The OpenSPMouse connection status confirms whether this add-in started; the pane closing by itself is not a failure.
+## Development and license
 
-If the old 3DxWare integration is still active, disable or stop it before validating navigation so the two sources do not move the view twice. Cap motion updates the active viewport camera. Mapped tool buttons start Fusion's native commands, which can change the design when you use them. The add-in does not bundle Autodesk or 3Dconnexion files.
+Run offline tests with `python -m unittest discover -s tests -q`. The [private build guide](RELEASE.md) covers separate prerelease assets and local-only combined builds. The [optional toolbar catalog probe](tools/FusionToolbarCatalog/README.md) helps identify Fusion context and command IDs; it does not execute tools. For a contextual environment that is hard to inspect, the opt-in context probe is described in the [developer diagnostics](docs/DEVELOPMENT.md).
 
-The adapter accepts `fit`, `home`, `front`, `back`, `left`, `right`, `top`, `bottom`, `iso`, `roll90` (clockwise), and `roll90-ccw` (counterclockwise) view commands. It also accepts named `tool:<slug>` actions from its fixed allowlist of Fusion toolbar commands. The desktop app's action picker shows friendly tool names, so profile editing does not require native command IDs. The active Design tab, Sketch edit, 3D PCB workspace, or Package workspace changes the LCD function page; the base view buttons keep their camera actions. Axis direction and speed can be adjusted in the OpenSPMouse profile.
-
-For matching desktop builds, each numbered tool or view request carries an ID. The add-in returns whether Fusion accepted the native command, whether it was unavailable in the current workspace or selection, or whether an exception occurred. This confirms command initiation, not completion of a modeling operation; the visible Fusion tool and resulting design remain the final check.
-
-## Opt-in context diagnostic
-
-To inspect a Fusion contextual environment such as Form, create an empty
-`%LOCALAPPDATA%\OpenSPMouse\enable-fusion-context-probe` file **before**
-starting or reloading the add-in. The add-in writes only workspace, toolbar,
-edit-object, and command IDs plus Form-tab visibility flags to
-`%LOCALAPPDATA%\OpenSPMouse\fusion-context-probe.json`. It keeps at most 64
-state changes and writes them off Fusion's main thread. Remove the marker and
-reload the add-in to turn the probe off. This diagnostic is disabled by default.
+The source is [GPL-3.0-only](LICENSE) with the [narrow Fusion linking exception](FUSION-EXCEPTION.md); the core remains GPL-3.0-only. The original [branding](assets/branding/README.md) is dedicated under CC0 to the extent contributors hold rights. Public add-in distribution remains under review; the private release does not bundle Autodesk software, SDK code, or artwork.
 
